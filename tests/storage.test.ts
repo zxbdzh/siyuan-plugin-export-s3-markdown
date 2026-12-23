@@ -214,6 +214,31 @@ function multipartFile() {
   return new Blob([chunk, chunk, 'tail'], { type: 'application/pdf' });
 }
 
+test('分片在途时清单失效，仍记录回执，不再发下一片或合并', async t => {
+  let valid = true, stopAt = 1;
+  const requests = simulate(t, async ({ name, input }) => {
+    if (name === 'CreateMultipartUploadCommand') return { UploadId: uploadId };
+    if (name !== 'UploadPartCommand') assert.fail('清单失效后不能合并或中止');
+    if (input.PartNumber === stopAt) valid = false;
+    return { ETag: 'part-' + input.PartNumber };
+  });
+  const storage = createStorage(target, credentials);
+  t.after(() => storage.close());
+  const file = new Blob([new Uint8Array(16 * mib)]);
+  for (stopAt of [1, 2]) {
+    valid = true;
+    const start = requests.length;
+    const saved: Checkpoint[] = [];
+    await assert.rejects(storage.upload(key, file, options({
+      check() { if (!valid) throw Error('清单失效'); },
+      async checkpoint(value) { saved.push(value); },
+    })), /清单失效/);
+    const parts = Array.from({ length: stopAt }, (_, i) => i + 1);
+    assert.deepEqual(saved.at(-1)?.parts, parts.map(number => ({ number, etag: 'part-' + number })));
+    assert.deepEqual(requests.slice(start + 1).map(r => r.input.PartNumber), parts);
+  }
+});
+
 test('发送分片中暂停或断线，保留已知会话而不是判定成品结果未知', async t => {
   const controller = new AbortController();
   const requests = simulate(t, ({ name }) => {

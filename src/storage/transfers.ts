@@ -220,7 +220,7 @@ export class Transfers {
       }
       const url = accessUrl(t, row.key);
       const result = await client.upload(row.key, file, {
-        signal, fingerprint: hash, resume: row.checkpoint,
+        signal, check, fingerprint: hash, resume: row.checkpoint,
         checkpoint: async checkpoint => { row.checkpoint = checkpoint; row.resumable = true; await this.save(row); },
         progress: bytes => { row.bytes = bytes; this.notify(); },
       });

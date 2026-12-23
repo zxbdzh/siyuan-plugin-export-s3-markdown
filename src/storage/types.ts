@@ -47,6 +47,7 @@ export interface Checkpoint {
 }
 
 export interface UploadOptions {
+  check?: () => void;
   signal: AbortSignal;
   fingerprint: string;
   progress: (bytes: number) => void;

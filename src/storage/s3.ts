@@ -209,7 +209,9 @@ export function createStorage(t: Target, c: Credentials): Storage {
   async function upload(Key: string, file: Blob, options: UploadOptions): Promise<{ etag?: string }> {
     keySegments(Key);
     const { signal, resume, fingerprint } = options;
-    checkSignal(signal);
+    // 已发出的那一片仍要保存回执；下一次请求前再检查清单是否被关闭或失效。
+    const beforeRequest = () => { checkSignal(signal); options.check?.(); };
+    beforeRequest();
     const size = file.size;
     if (!Number.isSafeInteger(size) || size < 0 || size > 5 * 1024 ** 4) throw new Error('文件大小超出 S3 对象限制。');
     const headers = { ...attributes, ContentType: contentType || file.type || undefined };
@@ -250,7 +252,7 @@ export function createStorage(t: Target, c: Credentials): Storage {
       const seen = new Set<number>();
       let marker: ListPartsCommandInput['PartNumberMarker'];
       do {
-        checkSignal(signal);
+        beforeRequest();
         const page = await client.send(new ListPartsCommand({ Bucket, Key, UploadId, PartNumberMarker: marker }), { abortSignal: signal })
           .catch((error: unknown) => {
             if (signal.aborted) checkSignal(signal);
@@ -273,7 +275,6 @@ export function createStorage(t: Target, c: Credentials): Storage {
       if ([...parts.keys()].some((number) => !seen.has(number))) throw new Error('服务端缺少已记录的分片，不能继续上传。');
       // 服务端上有但本地未确认的片不能凭大小信任，下方从已核对文件重传对应片。
     } else {
-      checkSignal(signal);
       const result = await write('创建分片会话', () => client.send(new CreateMultipartUploadCommand({ Bucket, Key, ...headers }), { abortSignal: signal }));
       checkEncryption(result.ServerSideEncryption);
       if (!result.UploadId?.trim() || controls.test(result.UploadId)) throw uncertain(`存储端未返回有效的分片会话。${abortHint}`);
@@ -290,7 +291,7 @@ export function createStorage(t: Target, c: Credentials): Storage {
     let sent = [...parts.keys()].reduce((sum, number) => sum + partLength(number), 0);
     progress(sent);
     for (let number = 1; number <= count; number++) {
-      checkSignal(signal);
+      beforeRequest();
       if (parts.has(number)) continue;
       const start = (number - 1) * partSize;
       const length = partLength(number);
@@ -308,7 +309,7 @@ export function createStorage(t: Target, c: Credentials): Storage {
       sent += length;
       progress(sent);
     }
-    checkSignal(signal);
+    beforeRequest();
     const result = await write('合并分片', () => client.send(new CompleteMultipartUploadCommand({
       Bucket, Key, UploadId, MultipartUpload: {
         Parts: [...parts].sort(([a], [b]) => a - b).map(([PartNumber, ETag]) => ({ PartNumber, ETag })),

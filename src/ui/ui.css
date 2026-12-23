@@ -1,0 +1,295 @@
+/* 1.2.0 设置页与管理页共用样式。颜色、圆角、字体全部走思源主题变量，跟随宿主深浅色。 */
+
+.s3x {
+  color: var(--b3-theme-on-background, #171717);
+  font-family: var(--b3-font-family, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif);
+  font-size: 13px;
+  line-height: 1.45;
+  max-width: 720px;
+}
+
+.s3x *,
+.s3x *::before,
+.s3x *::after {
+  box-sizing: border-box;
+}
+
+.s3x-section {
+  padding: 16px 0;
+  border-top: 1px solid var(--b3-theme-border, #e4e4e0);
+}
+
+/* 宿主已有面板标题和分隔线，首区不再画线，避免相邻两条横线。 */
+.s3x-section:first-child,
+.s3x-top + .s3x-section {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.s3x-h {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.s3x-help {
+  margin: 4px 0 0;
+  color: var(--b3-theme-on-surface-light, #5c5c56);
+  font-size: 12px;
+}
+
+
+.s3x-field {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--b3-theme-border, #e4e4e0);
+}
+
+.s3x-field:last-child {
+  border-bottom: 0;
+}
+
+.s3x-field--top {
+  align-items: start;
+}
+
+.s3x-label {
+  color: var(--b3-theme-on-surface-light, #5c5c56);
+}
+
+.s3x-ctl {
+  min-width: 0;
+}
+
+.s3x-input,
+.s3x-select,
+.s3x-textarea {
+  width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--b3-theme-border, #e4e4e0);
+  border-radius: var(--b3-border-radius-s, 6px);
+  background: var(--b3-theme-surface, #ffffff);
+  color: inherit;
+  font: inherit;
+}
+
+.s3x-input,
+.s3x-select {
+  height: 32px;
+}
+
+.s3x-textarea {
+  min-height: 56px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+.s3x-input:focus-visible,
+.s3x-select:focus-visible,
+.s3x-textarea:focus-visible,
+.s3x-btn:focus-visible,
+.s3x-ghost:focus-visible,
+.s3x-danger:focus-visible,
+.s3x-adv > summary:focus-visible {
+  outline: 2px solid var(--b3-theme-primary, #2563eb);
+  outline-offset: 1px;
+}
+
+.s3x-btn,
+.s3x-ghost,
+.s3x-danger {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--b3-border-radius-s, 6px);
+  font: inherit;
+  cursor: pointer;
+}
+
+.s3x-btn {
+  border: 0;
+  background: var(--b3-theme-primary, #2563eb);
+  color: var(--b3-theme-on-primary, #ffffff);
+}
+
+.s3x-ghost {
+  border: 1px solid var(--b3-theme-border, #e4e4e0);
+  background: transparent;
+  color: inherit;
+}
+
+.s3x-danger {
+  border: 1px solid var(--b3-theme-error, #b42318);
+  background: transparent;
+  color: var(--b3-theme-error, #b42318);
+}
+
+.s3x-btn:disabled,
+.s3x-ghost:disabled,
+.s3x-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.s3x-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.s3x-top {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.s3x-warn {
+  padding: 8px 12px;
+  border: 1px solid var(--b3-theme-warning, #b45309);
+  border-radius: var(--b3-border-radius, 8px);
+}
+
+.s3x-warn p {
+  margin: 0 0 6px;
+}
+
+.s3x-err {
+  margin: 4px 0 0;
+  color: var(--b3-theme-error, #b42318);
+}
+
+.s3x-ok {
+  margin: 4px 0 0;
+  color: var(--b3-theme-success, #17803d);
+}
+
+.s3x-muted,
+.s3x-mono {
+  color: var(--b3-theme-on-surface-light, #5c5c56);
+}
+
+.s3x-mono {
+  font-family: "Cascadia Mono", "Sarasa Mono SC", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.s3x-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.s3x-preview {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.s3x-adv > summary {
+  cursor: pointer;
+  color: var(--b3-theme-on-surface-light, #5c5c56);
+}
+
+.s3x-adv[open] > summary {
+  margin-bottom: 4px;
+}
+
+.s3x-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.s3x-file {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.s3x-tablewrap {
+  overflow: auto;
+  border: 1px solid var(--b3-theme-border, #e4e4e0);
+  border-radius: var(--b3-border-radius, 8px);
+  background: var(--b3-theme-surface, #ffffff);
+}
+
+.s3x-tablewrap table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.s3x-tablewrap th {
+  padding: 8px 12px;
+  background: var(--b3-theme-background, #f7f7f5);
+  color: var(--b3-theme-on-surface-light, #5c5c56);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.s3x-tablewrap td {
+  padding: 8px 12px;
+  border-top: 1px solid var(--b3-theme-border, #e4e4e0);
+  vertical-align: top;
+}
+
+.s3x-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.s3x-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--b3-theme-on-surface-light, #8a8a82);
+}
+
+.s3x-status i[data-tone="ok"] {
+  background: var(--b3-theme-success, #17803d);
+}
+
+.s3x-status i[data-tone="warn"] {
+  background: var(--b3-theme-warning, #b45309);
+}
+
+.s3x-status i[data-tone="fail"] {
+  background: var(--b3-theme-error, #b42318);
+}
+
+.s3x-bar {
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: var(--b3-theme-border, #e4e4e0);
+}
+
+.s3x-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--b3-theme-primary, #2563eb);
+}
+
+.s3x-empty {
+  padding: 16px;
+  color: var(--b3-theme-on-surface-light, #5c5c56);
+}
+
+.s3x-empty p {
+  margin: 0 0 4px;
+}
+
+@media (max-width: 640px) {
+  .s3x-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

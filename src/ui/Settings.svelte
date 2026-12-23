@@ -312,7 +312,15 @@
       </div>
       <div class="s3x-field">
         <label class="s3x-label" for="s3x-endpoint">{t("上传地址", "Endpoint")}</label>
-        <div class="s3x-ctl"><input class="s3x-input" id="s3x-endpoint" on:input={() => active && unbind(active)} bind:value={active.endpoint} /></div>
+        <div class="s3x-ctl">
+          <input class="s3x-input" id="s3x-endpoint" value={active.endpoint}
+            on:input={(event) => {
+              if (!active) return;
+              // 先写回输入值，再刷新凭据；否则重绘会用旧地址覆盖本次输入。
+              active.endpoint = event.currentTarget.value;
+              unbind(active);
+            }} />
+        </div>
       </div>
       {#if !isPicList(active)}
       <div class="s3x-field">

@@ -107,6 +107,26 @@ qa.boot = async () => {
   const plugin=qa.plugin=new module.exports(); await plugin.onload();
   $('#tree').onclick=()=>qa.events.get('open-menu-doctree')({detail:{menu:new Menu(),type:'doc',elements:[{dataset:{nodeId:id}}]}});
   $('#settings').onclick=()=>plugin.openSetting(); $('#manage').onclick=()=>qa.commands.find(c=>c.langKey==='manageResources').callback();
+  // 用生产组件复现输入事件和 Svelte 重绘的顺序；仅在离线宿主显式调用。
+  qa.checkEndpoint = async () => {
+    const input = (selector, value) => {
+      const el = $(selector);
+      el.value = value;
+      el.dispatchEvent(new Event('input', {bubbles:true}));
+    };
+    const next = 'https://second.example.test';
+    input('#s3x-secret', 'fixture');
+    input('#s3x-session-id', 'fixture');
+    input('#s3x-session-secret', 'fixture');
+    await Promise.resolve();
+    input('#s3x-endpoint', next);
+    await Promise.resolve();
+    if ($('#s3x-endpoint').value !== next || !$('.s3x-preview').textContent.includes(next) ||
+        $('#s3x-secret').value || $('#s3x-session-id').value || $('#s3x-session-secret').value) {
+      throw Error('修改地址后未保留新值或未解除旧授权');
+    }
+    return true;
+  };
   status('Ready');
 };
 })();

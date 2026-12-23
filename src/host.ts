@@ -60,7 +60,7 @@ export async function enumerate(input: Selection) {
   const docs = new Map<string, Source>();
   const batch = input.mode === 'branch' || input.mode === 'notebook' || (input.mode !== 'blocks' && input.ids.length > 1);
   let skipped = 0;
-  async function children(box: string, path: string, parents: string[]) {
+  async function children(box: string, path: string, parents: Source['parents']) {
     const data = await kernel<{ files: { id: string; name: string; path: string; subFileCount: number }[] }>(
       'filetree/listDocsByPath', { notebook: box, path, maxListCount: 0 });
     for (const f of data.files || []) {
@@ -73,7 +73,7 @@ export async function enumerate(input: Selection) {
       }
       const title = f.name.replace(/\.sy$/, '');
       docs.set(f.id, { id: f.id, title, box, path: f.path, parents });
-      if (f.subFileCount > 0) await children(box, f.path, [...parents, title]);
+      if (f.subFileCount > 0) await children(box, f.path, [...parents, { id: f.id, title }]);
     }
   }
   if (input.mode === 'notebook') {
@@ -94,7 +94,7 @@ export async function enumerate(input: Selection) {
         if (!input.text?.trim()) throw new Error('选区已失效 / Selection expired.');
         source.text = input.text;
       }
-      if (input.mode === 'branch') await children(box, path, [source.title]);
+      if (input.mode === 'branch') await children(box, path, [{ id: rootID, title: source.title }]);
     }
   }
   if (!docs.size) throw new Error(skipped ? denied : '没有可导出的文档 / No documents to export.');

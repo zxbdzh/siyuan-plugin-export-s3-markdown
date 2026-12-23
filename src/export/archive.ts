@@ -26,9 +26,9 @@ export async function archive(groups: { docs: DocumentCopy[]; files: Map<string,
   const names = new Map<string, string>();
   for (const { docs } of groups) for (const doc of docs) {
     let parent = '';
-    for (const title of doc.parents) {
-      const id = JSON.stringify([doc.box, parent, title]);
-      if (!dirs.has(id)) dirs.set(id, unique(parent + safeName(title)) + '/');
+    for (const { id, title } of doc.parents) {
+      // 同名父文档有不同的 ID；优先沿用父文件已经消歧的名字。
+      if (!dirs.has(id)) dirs.set(id, unique(names.get(id)?.slice(0, -3) ?? parent + safeName(title)) + '/');
       parent = dirs.get(id)!;
     }
     names.set(doc.id, unique(parent + safeName(doc.title), '.md'));

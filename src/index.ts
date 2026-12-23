@@ -192,7 +192,7 @@ export default class ExportPlugin extends Plugin {
     if (skipped || sources.length > 1 || sources[0].encrypted || ['branch', 'notebook'].includes(input.mode)) {
       const title = sources[0].encrypted ? this.t('单独导出已解锁内容？', 'Export unlocked content?') : this.t('核对导出范围', 'Review scope');
       await this.confirmList(title, [this.t('将读取以下文档，暂不上传。已排除：', 'Read locally first. Excluded: ') + skipped,
-        ...sources.map(d => [...d.parents, d.title].join(' / '))].join('\n'));
+        ...sources.map(d => [...d.parents, d].map(node => node.title).join(' / '))].join('\n'));
       check();
     }
     const scheme = prefs.schemes.find(s => s.id === prefs.defaultScheme);

@@ -48,6 +48,10 @@ test('旧配置按白名单迁移一次，旧明文绝不复用；手动清理�
   assert.doesNotMatch(JSON.stringify(store.values.get(SETTINGS)), /PRIVATE|OLDKEY|OLDID/);
   assert.deepEqual(await loadSettings(store), first);
   assert.deepEqual(store.values.get('s3-config.json'), old);
+  first.prefs.targets[0].name = '已修改';
+  first.prefs.targets.push({ ...first.prefs.targets[0], id: 'new', name: '第二个目标' });
+  await store.write(SETTINGS, { version: 2, prefs: first.prefs });
+  assert.deepEqual((await loadSettings(store)).prefs, first.prefs);
   await clearLegacy(store);
   assert.equal((await loadSettings(store)).legacy, false);
   assert.equal((await store.read('s3-config.json') as typeof old).bucket, 'media');
@@ -65,7 +69,7 @@ test('模拟思源、升级与重新绑定：只发送选中图片和 PDF，自�
   vault.session.set(binding(target), creds);
   assert.throws(() => vault.get({ ...target, endpoint: 'https://other.test' }));
   const original = ['![封面](assets/图.png "alt") [合同](<assets/合 同(1).pdf#page=2>)',
-    '[音频](assets/x.mp3) [压缩包](assets/a.zip) ![外](https://example.test/x.jpg)',
+    '[音频](assets/x.mp3) [视频](assets/x.mp4) [压缩包](assets/a.zip) ![外](https://example.test/x.jpg)',
     '', '~~~', '[不改](assets/图.png)', '~~~'].join('\n');
   const api: Record<string, unknown> = {
     '/api/block/getBlockInfo': { box: source.box, path: '/a.sy', rootID: source.id, rootTitle: source.title },
@@ -92,7 +96,7 @@ test('模拟思源、升级与重新绑定：只发送选中图片和 PDF，自�
     const out = rewritten(g)[0].markdown;
     assert.match(out, /^开头\n\n!\[封面\]\(https:\/\/cdn.example.test\/files\/siyuan-assets\/.*\.png "alt"\)/);
     assert.match(out, /\[合同\]\(<https:\/\/cdn.example.test\/files\/siyuan-assets\/.*\.pdf#page=2>\)/);
-    assert.match(out, /\[音频\]\(assets\/x.mp3\)/);
+    assert.ok(out.includes('[音频](assets/x.mp3) [视频](assets/x.mp4) [压缩包](assets/a.zip)'));
     assert.ok(out.endsWith('[不改](assets/图.png)\n~~~\n\n结束'));
     assert.equal(copies[0].markdown, original);
     outputs.push(out);
@@ -126,8 +130,71 @@ test('只取指定选区，拒绝加密批量，引用与嵌入不展开，代�
   assert.equal(out, '前\n\n## 1. 章节\n\n[嵌入内容已省略]\n\n~~~\n{{select * from blocks}}\n~~~\n\n后');
 });
 
+test('整本分层导出只打包可访问的文档：不读受限正文和附件，不展开范围外嵌入', async t => {
+  const { prefs } = await loadSettings(memory());
+  const files = [
+    { id: 'root', name: '分类.sy', path: '/root.sy', subFileCount: 2 },
+    { id: 'child', name: '例子.sy', path: '/root/child.sy', subFileCount: 0 },
+    { id: 'other', name: '分类.sy', path: '/other.sy', subFileCount: 1 },
+    { id: 'next', name: '例子.sy', path: '/other/next.sy', subFileCount: 0 },
+    { id: 'locked', name: '受限.sy', path: '/root/locked.sy', subFileCount: 0 },
+  ];
+  let locked = false;
+  const reads: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const { id, path, notebook, maxListCount } = JSON.parse(String(init.body));
+    const ok = (data: object) => Response.json({ code: 0, data });
+    if (url.endsWith('lsNotebooks')) return ok({ notebooks: [{ id: 'box', closed: false }, { id: 'secret', encrypted: true, unlocked: true }] });
+    if (url.endsWith('listDocsByPath')) {
+      assert.equal(notebook, 'box'); assert.equal(maxListCount, 0);
+      return ok({ files: files.filter(f => f.path === (path === '/' ? '/' : path.slice(0, -3) + '/') + f.id + '.sy') });
+    }
+    if (url.endsWith('getBlockInfo')) return ok({ box: id === 'hidden' ? 'secret' : 'box', rootID: id,
+      path: files.find(f => f.id === id)?.path || '/hidden.sy', publishAccessRequired: id === 'locked' || locked });
+    assert.ok(url.endsWith('getBlockKramdown'));
+    reads.push(id);
+    return ok({ id, kramdown: id === 'root' ? '[下篇](siyuan://blocks/child)' : id === 'child' ?
+      '正文\n\n{{select * from blocks}}' : id === 'other' ? '第二组' : id === 'next' ? '[第一组](siyuan://blocks/child)' : '![](assets/private.png)' });
+  });
+  await assert.rejects(enumerate({ mode: 'notebook', notebookId: 'secret', ids: [] }));
+  assert.equal((await enumerate({ mode: 'current', ids: ['root', 'hidden'] })).skipped, 1);
+  const { docs, skipped } = await enumerate({ mode: 'notebook', notebookId: 'box', ids: [] });
+  assert.equal(skipped, 1);
+  const scheme = { ...newScheme(), title: true, frontMatter: true, prefix: '前言', suffix: '尾注' };
+  const groups = await prepare(await readCopies(docs), scheme, prefs, async () => { throw Error('禁止读取附件'); });
+  assert.deepEqual(reads, ['root', 'child', 'other', 'next']);
+  assert.deepEqual(groups[0].assets, []);
+  const out = await product(groups, 'zip', scheme, prefs.bm, () => {}, true);
+  const zip = await JSZip.loadAsync(await out.file.arrayBuffer());
+  assert.deepEqual(Object.values(zip.files).filter(f => !f.dir).map(f => f.name),
+    ['分类.md', '分类/例子.md', '分类-2.md', '分类-2/例子.md']);
+  assert.ok((await zip.file('分类-2/例子.md')!.async('string')).includes(encodeURI('../分类/例子.md')));
+  assert.ok((await zip.file('分类.md')!.async('string')).includes(encodeURI('分类/例子.md')));
+  assert.equal(await zip.file('分类/例子.md')!.async('string'), '---\ntitle: "例子"\n---\n\n前言\n\n# 例子\n\n正文\n\n[嵌入内容已省略]\n\n尾注');
+  locked = true;
+  await assert.rejects(readCopies(docs), /访问权限/);
+  assert.deepEqual(reads, ['root', 'child', 'other', 'next']);
+});
+
+test('同名非法字符、带空格与括号的重复引用，解压后指向同一份附件', async () => {
+  const name = 'assets/手 册(1).pdf';
+  const markdown = '[甲](assets/手 册(1).pdf#page=1) [乙](<assets/手 册(1).pdf#page=2>)';
+  const { prefs } = await loadSettings(memory());
+  let reads = 0;
+  const groups = await prepare([{ ...source, title: '文?档', markdown }, { ...source, id: 'next', title: '文:档', markdown }],
+    newScheme(), prefs, async path => { reads++; return new Blob([path]); });
+  const out = await product(groups, 'zip', newScheme(), prefs.bm, () => {});
+  const zip = await JSZip.loadAsync(await out.file.arrayBuffer());
+  assert.equal(reads, 1);
+  assert.equal(await zip.file(name)!.async('string'), name);
+  const link = 'assets/%E6%89%8B%20%E5%86%8C%281%29.pdf';
+  for (const path of ['文-档.md', '文-档-2.md']) {
+    assert.equal(await zip.file(path)!.async('string'), `[甲](${link}#page=1) [乙](<${link}#page=2>)`);
+  }
+});
+
 test('离线 ZIP 层级、重名、相对互链、随包附件及未选引用', async () => {
-  const doc = { ...source, parents: ['分类'], markdown: '[下一篇](siyuan://blocks/next) ![封面](assets/a.png) [不选](assets/x.pdf)' };
+  const doc = { ...source, parents: [{ id: 'category', title: '分类' }], markdown: '[下一篇](siyuan://blocks/next) ![封面](assets/a.png) [不选](assets/x.pdf)' };
   const blob = await archive([{ docs: [doc, { ...doc, id: 'next', markdown: '第二篇' }], files: new Map([['assets/a.png', new Blob(['image'])]]) }]);
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   const contents = await zip.file('分类/文章.md')!.async('string');

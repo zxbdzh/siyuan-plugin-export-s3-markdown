@@ -149,7 +149,7 @@
           }
           if (item.sent) continue;
           check();
-          const manifest = g.docs.map(d => [...d.parents, d.title].join(' / ') + ' · ' + d.id);
+          const manifest = g.docs.map(d => [...d.parents, d].map(node => node.title).join(' / ') + ' · ' + d.id);
           if (pack) manifest.push(...g.assets.filter(a => a.cloudPack && !a.remote).map(a => a.path + ' · ' + size(a.file!)));
           await approve(t('另外上传成品及以下内容？', 'Also upload this file and its contents?'),
             [destination(g), item.key, size(item.out.file), warning, ...manifest].join('\n'));

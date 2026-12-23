@@ -7,7 +7,7 @@ export interface DocumentCopy {
   id: string;
   title: string;
   box: string;
-  parents: string[];
+  parents: { id: string; title: string }[];
   markdown: string;
   encrypted?: boolean;
 }
@@ -120,7 +120,7 @@ export function format(doc: DocumentCopy, scheme: Scheme) {
       })
       .replace(/\{:\s+(?=[^{}]*\bid="\d{14}-\w{7}")(?:[\w-]+="[^"]*"\s*)+\}/g, '')
       // 部分版本返回未编码空格的本地链接，先规范为合法的 Markdown 目标。
-      .replace(/(\]\()((?:\.\/)?assets\/[^()<>"'\r\n]+?)(\))/g, (_, open, path, close) => open + path.replace(/ /g, '%20') + close);
+      .replace(/(\]\()((?:\.\/)?assets\/(?:[^()<>"'\r\n]|\([^()<>"'\r\n]*\))+)(\))/g, (_, open, path, close) => open + path.replace(/ /g, '%20') + close);
     if (value !== original) edits.push({ start: cursor, end, value });
   }
   for (const [event, token] of tokens(input)) {

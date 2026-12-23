@@ -1,110 +1,50 @@
-# SiYuan Plugin: Export Markdown to S3
+# S3 Export & Assets
 
-[中文版](./README_zh_CN.md)
+[简体中文](README_zh_CN.md) · SiYuan 3.2.1 or later · 1.2.0 release candidate
 
-A plugin for exporting SiYuan Notes documents to Markdown format and uploading them to S3-compatible storage services.
+Copy Markdown with links to your images and attachments, download HTML or hand over a self-contained ZIP. The plugin changes only the exported copy. Your notes and local files stay intact. Starting SiYuan, pasting or dropping files into the editor never starts an upload.
 
+**Upgrading from 1.0.3 requires binding credentials again.** The plugin ID remains `siyuan-plugin-export-s3-markdown`. The SiYuan Bazaar distributes published updates. Build the candidate locally to evaluate it.
 
-## Features
-- Export SiYuan Notes documents to **standard Markdown format**
-- Automatically upload image resources in documents to S3 storage services
-- Support for multiple S3-compatible services (AWS S3, Alibaba Cloud OSS, Tencent Cloud COS, MinIO, etc.)
-- Batch export multiple documents into a ZIP package
-- Configurable copyright prefix and suffix
-- Support for custom S3 storage path suffixes
+## Export your first article
 
+1. Open the plugin settings. Under **Storage targets**, choose a preset or Generic S3 and enter the endpoint, region, bucket, addressing mode and prefix. Skip configuration for local exports.
+2. Enter session credentials, optionally including a temporary token, or supply the name of a SiYuan key store entry. Select **Save settings**. **Check connection** is read-only. It cannot verify upload permission.
+3. Choose **Copy Markdown** in the top bar or document tree menu. Check the destination and file list. Only local images are selected by default. Select **Upload** next to the PDF if readers need the manual.
+4. Select **Copy** and review the recipient, sizes and paths before confirming. An attachment upload keeps the article on your device. Unselected local links may be inaccessible to readers.
+5. Before publishing, check a reader link in a browser signed out of the storage service. For private files, use a temporary link from **Resources and tasks** or deliver a local ZIP.
 
-## Tutorial
-[Bilibili Video Tutorial](https://b23.tv/WTEFxxz) (Note: This is a Chinese-language video platform with practical demonstrations of the plugin)
+**For an offline copy**, choose **Export a copy…** → **ZIP · Markdown**. Set each destination to **Local only**, select **Local ZIP** for the required files and leave **Also upload output** off. Keep the folder structure when extracting. Individual uploads, local ZIP contents and cloud ZIP contents have separate controls.
 
+## When uploads work but readers cannot see images
 
-## Installation
-1. Open the **Marketplace** (plugin store) in SiYuan Notes
-2. Search for the plugin named "Export S3 Markdown"
-3. Download and enable the plugin
+| Setting | Example | Purpose |
+| --- | --- | --- |
+| Endpoint | `https://store.example.test` | Storage API address. Specify bucket `photos` separately. |
+| Cloud prefix | `siyuan-assets` | Start of the object key |
+| Public base | `https://cdn.example.test/blog` | Reader URL mapped to that bucket |
 
+The key `siyuan-assets/a.png` gives readers `https://cdn.example.test/blog/siyuan-assets/a.png`. Avoid repeating the bucket or key prefix in the public base. Leave it empty to derive URLs from the endpoint and addressing mode. Marking a target public does not change permissions or check CDN access.
 
-## Configuration Instructions
+Presets cover AWS S3, Alibaba Cloud OSS, Tencent Cloud COS, Cloudflare R2, MinIO, Qiniu Kodo, Volcengine TOS, Backblaze B2 and Ceph RGW. Generic S3 is also available. Request checks use simulated services. Multipart, sharing, storage classes and encryption depend on your provider, permissions and deployment.
 
-### S3 Configuration
-Configure the following information in the plugin settings:
+- **Docker and browser clients** connect directly from the browser. Limit CORS to the SiYuan origin. Allow the required signed headers and methods such as `HEAD`, `PUT` and `GET`. Multipart also uses `POST` and abort uses `DELETE`. Expose `ETag` and, for explicit encryption, `x-amz-server-side-encryption`.
+- **PicList** accepts local images only. Enter the service base URL. The plugin appends `/upload` and uses the form field `image` by default. Enter the PicList API key if required. In a browser, `127.0.0.1` points to the browser device. Check CORS and whether an HTTPS page can reach the service.
 
-- **endpoint**: S3 service address (e.g., https://s3.amazonaws.com)
-- **accessKey**: Access key ID
-- **secretKey**: Secret access key
-- **bucket**: Bucket name
-- **region**: AWS region (optional, default: us-east-1)
-- **Copyright Prefix**: Content added to the top of the exported Markdown file
-- **Copyright Suffix**: Content added to the bottom of the exported Markdown file
+## Scope and formats
 
+- Export a selection or blocks from the editor or block menu. Review multiple documents, descendants or a notebook before exporting ZIP. Batch exports exclude encrypted notebooks and restricted documents. Select and confirm an unlocked encrypted document individually.
+- Schemes save the output format, title, numbering, front matter, prefix, suffix, naming and attachment rules. Assign default targets by notebook. Resolve conflicts in the export dialog. Confirm cloud ZIPs separately for each destination.
+- External images keep their URLs unless you explicitly import supported public HTTPS images. **bm.md** receives the text and formatting options only after you select and confirm external formatting. Regular Markdown, HTML and ZIP output works locally.
+- **Native exports** require a complete, unencrypted document, host support and Pandoc. They are saved locally. Desktop Word excludes descendants. Native ZIPs such as EPUB include descendants in SiYuan 3.2.1 and follow SiYuan export settings in 3.9.0. References and embeds may expand. Check contents before sharing.
 
-### Supported Services
-- AWS S3
-- Alibaba Cloud OSS
-- Tencent Cloud COS
-- MinIO
-- Other S3-compatible storage services
+## Upgrade and recovery
 
+- Ordinary settings migrate once. Re-enter credentials and review any addresses that contained authorization parameters. For the SiYuan key store, use a named JSON entry containing `accessKeyId`, `secretAccessKey` and optionally `sessionToken`. If the key store is unavailable, use session credentials and re-enter them after restart.
+- **Clear old plaintext credentials** requires separate confirmation and cannot be undone. Copies on other devices or in backups may remain. Keep secrets out of URLs, templates, metadata and screenshots.
+- Open **Resources and tasks** to search, copy links, download or claim old objects by prefix. Removing a record syncs with the workspace and leaves completed cloud files intact. Anyone with a temporary link may use it until it expires. Credentials may expire sooner.
+- S3 files of 16 MiB or more use multipart uploads. Select the original file and verify the target to resume. If the outcome is unknown, verify first. Verification downloads the object and may incur charges. Abandoning a task only attempts to abort unfinished parts, which may incur storage fees. Check PicList manually after a timeout before resending.
 
-## Usage Guide
+The repository includes migration steps in `docs/upgrade.md`, a provider comparison in `docs/compatibility.md` and repeatable offline checks in `docs/acceptance.md`. Follow `SECURITY.md` before reporting problems. Use fictional examples and omit tokens, private URLs and note contents.
 
-### Single Document Export
-1. Right-click the document you want to export in the **Document Tree**
-2. Select "Export as MD File" or "Export MD File to Clipboard"
-3. The plugin will automatically upload images to the configured S3 storage and update the image links in the Markdown file
-
-
-### Batch Export
-1. Select multiple documents in the **Document Tree** (hold Ctrl/Command to select)
-2. Right-click and choose "Batch Export as ZIP"
-3. The plugin will process all selected documents and package them into a ZIP file
-
-
-### Image-only Upload
-1. Right-click the document in the **Document Tree**
-2. Select "Upload Only to Image Hosting"
-3. The plugin will only upload the image resources in the document to S3 (no Markdown file exported)
-
-
-## Development Notes
-
-### Tech Stack
-- Developed with Vite + TypeScript
-- Based on the SiYuan Notes Plugin API
-- Integrated with AWS SDK for S3 operations
-- Uses JSZip for batch export packaging
-
-
-### Build & Deployment
-```bash
-# Install dependencies
-pnpm install
-
-# Development mode (hot reload)
-pnpm run dev
-
-# Production build
-pnpm run build
-```  
-
-
-### Directory Structure
-```
-src/
-├── index.ts          # Plugin main entry
-├── api.ts            # S3 and file operation APIs
-├── setting-example.svelte  # Settings interface (Svelte component)
-└── libs/
-    └── setting-utils.ts    # Settings utility functions
-```  
-
-
-## Notes
-1. Ensure the S3 configuration (especially access permissions) is correct
-2. The exported Markdown file will **automatically remove SiYuan Notes-specific front matter**
-3. After images are uploaded, their local links will be replaced with S3 public access links
-4. It is recommended to test the S3 connection configuration before use
-
-
-## Star History
-[![Star History Chart](https://api.star-history.com/svg?repos=zxbdzh/siyuan-plugin-export-s3-markdown&type=date&legend=top-left)](https://www.star-history.com/#zxbdzh/siyuan-plugin-export-s3-markdown&type=date&legend=top-left)
+[Repository and guides](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown) · [Earlier video tutorial in Chinese](https://b23.tv/WTEFxxz) · MIT

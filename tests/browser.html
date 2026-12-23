@@ -243,6 +243,31 @@ qa.smoke = async () => {
   }
   assert(qa.pic.length === 2 && qa.pic.every(([name,type,body]) => name === '封面.png' && type === 'image/png' && body === '/assets/封面.png'), '图床收件不符');
   assert(qa.copies.length === 3 && qa.copies[2] === '文章开头\n\n' + original.replace('assets/封面.png','https://img.example.test/cover.png') + '\n\n文章结尾', '图床链接或未选引用错误');
+  // 取消外部排版后切回本地 HTML，不得沿用上一次的外发意图。
+  const requests = qa.outbound.length;
+  await open();
+  const select = async (selector, value) => {
+    const field = $(selector);
+    field.value = value;
+    field.dispatchEvent(new Event('change', {bubbles:true}));
+    await Promise.resolve();
+  };
+  await select('select[id^=s3x-to-]', '');
+  await select('#s3x-format', 'bm');
+  $('dialog .s3x-btn').click();
+  await accept(); // 只保留本地引用
+  const cancel = await wait('.s3x-confirm + .s3x-actions .s3x-ghost');
+  assert($('.s3x-confirm').textContent.includes(config().bm.url), '未显示排版接收方');
+  cancel.click();
+  await wait('dialog [role=alert]');
+  assert(qa.outbound.length === requests && qa.copies.length === 3, '取消排版仍发送或交付');
+  await select('#s3x-format', 'html');
+  $('dialog .s3x-btn').click();
+  await accept();
+  await wait('body:not(:has(dialog))');
+  const html = qa.copies[3];
+  assert(qa.copies.length === 4 && html.includes('<article') && html.includes('<img') && html.includes('#page=2') && html.includes('文章结尾'), '离线 HTML 丢失正文或附件');
+  assert(qa.outbound.length === requests, '本地 HTML 请求了外部服务');
   status('PASS');
 };
 })();

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import JSZip from 'jszip';
 import { binding, clearLegacy, loadSettings, newScheme, SETTINGS, Vault } from '../src/config.ts';
 import { enumerate, readCopies, readAsset } from '../src/host.ts';
-import { manager } from '../src/actions.ts';
+import { manager, settings } from '../src/actions.ts';
 import { format, references, rewrite } from '../src/export/markdown.ts';
 import { prepare, rewritten, uploadGroup } from '../src/export/plan.ts';
 import { archive } from '../src/export/archive.ts';
@@ -60,6 +60,20 @@ test('旧配置按白名单迁移一次，旧明文绝不复用；手动清理�
   store.values.set(SETTINGS, { version: 99 });
   await assert.rejects(loadSettings(store));
   assert.deepEqual(store.values.get(SETTINGS), { version: 99 });
+});
+
+test('英文设置覆盖所有预设和 PicList，切换语言不改变目标和能力开关', async () => {
+  const store = memory(), vault = new Vault(() => '');
+  const ctx = { ...await loadSettings(store), store, vault, transfers: new Transfers(store, vault, () => {}),
+    async confirm() {}, update() {} };
+  const zh = settings({ ...ctx, t: text => text }, []).presets;
+  const en = settings({ ...ctx, t: (_, text) => text }, []).presets;
+  assert.equal(en.length, 11);
+  for (const [i, { name, hint, ...preset }] of en.entries()) {
+    assert.ok(name && hint);
+    assert.doesNotMatch(name + hint, /\p{Script=Han}/u);
+    assert.deepEqual({ ...preset, name: zh[i].name, hint: zh[i].hint }, zh[i]);
+  }
 });
 
 test('模拟思源、升级与重新绑定：只发送选中图片和 PDF，自定义域名改链，重复入口一致', async t => {

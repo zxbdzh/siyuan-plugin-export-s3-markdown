@@ -391,7 +391,7 @@
                   <div class="s3x-muted s3x-num">{sizeText(item.size)}</div>
                 </td>
                 <td>{item.targetName || targetName(item.targetId)}</td>
-                <td>{item.source}</td>
+                <td class="s3x-source">{item.source}</td>
                 <td class="s3x-num">{dateText(item.date)}</td>
                 <td>
                   <div class="s3x-actions">

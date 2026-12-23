@@ -20,11 +20,26 @@ async function use<T>(target: Target, creds: Credentials, fn: (storage: Storage)
   try { return await fn(client); } finally { client.close(); }
 }
 
+const englishPresets: Record<string, [string, string]> = {
+  generic: ['Generic S3', 'Use the gateway endpoint. Check its multipart, sharing and CORS support.'],
+  aws: ['AWS S3', 'Match the region and endpoint to your bucket. KMS requires access to the key.'],
+  oss: ['Alibaba Cloud OSS', 'Use the regional S3-compatible endpoint and virtual-hosted addressing.'],
+  cos: ['Tencent Cloud COS', 'Use the bucket region and full BucketName-APPID.'],
+  r2: ['Cloudflare R2', 'Use https://<account ID>.r2.cloudflarestorage.com for the API and temporary links. Set a custom domain for public links.'],
+  minio: ['MinIO', 'Enter the server address and port. Multipart, storage classes and encryption depend on the deployment.'],
+  kodo: ['Qiniu Kodo', 'Use the regional S3 endpoint and the domain bound to your bucket for public links.'],
+  tos: ['Volcengine TOS', 'Use the regional S3-compatible endpoint. The native TOS endpoint is incompatible.'],
+  b2: ['Backblaze B2', 'Use the bucket endpoint and an application key with access to this bucket. Only AES256 is available.'],
+  ceph: ['Ceph RGW', 'Enter the RGW endpoint. Check the deployment for multipart, sharing and addressing support.'],
+};
 export function settings(ctx: Context, notebooks: SettingsActions['notebooks']): SettingsActions {
   const { vault, store, t, confirm } = ctx;
   let original = ctx.prefs;
   return {
-    presets: [...presets, { id: 'piclist', name: 'PicList', endpoint: 'http://127.0.0.1:36677', region: '', pathStyle: false,
+    presets: [...presets.map(p => {
+      const [name, hint] = englishPresets[p.id];
+      return { ...p, name: t(p.name, name), hint: t(p.hint, hint) };
+    }), { id: 'piclist', name: 'PicList', endpoint: 'http://127.0.0.1:36677', region: '', pathStyle: false,
       options: [], hint: t('只支持本地图片，不管理图床。', 'Local images only. No resource management.') }],
     notebooks, legacy: ctx.legacy, newTarget, newScheme,
     preview(dest) {

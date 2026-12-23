@@ -238,6 +238,7 @@
   vertical-align: top;
 }
 
+.s3x-tablewrap .s3x-source { min-width: 6em; }
 .s3x-status {
   display: inline-flex;
   align-items: center;

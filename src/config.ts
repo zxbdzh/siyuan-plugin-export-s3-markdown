@@ -36,6 +36,12 @@ export function cleanBase(value: string) {
   return '';
 }
 
+export function destination(t: Target, label: (zh: string, en: string) => string) {
+  if (t.provider === 'piclist') return [t.name, t.endpoint, label('由图床决定访问权限', 'Access depends on the image host')].join(' · ');
+  const visibility = t.visibility === 'private' ? label('私有，需授权', 'Private, authorization required') :
+    t.visibility === 'public' ? label('已设为公开，未验证', 'Public setting, unverified') : label('访问权限未确认', 'Access unverified');
+  return [t.name, t.endpoint, t.bucket, t.publicBase, visibility].filter(Boolean).join(' · ');
+}
 type Legacy = Record<string, unknown>;
 const text = (v: unknown) => typeof v === 'string' ? v : '';
 function legacy(v: unknown): Legacy {

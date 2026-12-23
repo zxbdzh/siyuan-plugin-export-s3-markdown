@@ -58,20 +58,22 @@ async function typeset(markdown: string, bm: Preferences['bm'], check: () => voi
   return field.value;
 }
 
-export async function product(group: Group, format: Format, scheme: Scheme, bm: Preferences['bm'], check: () => void) {
-  const docs = rewritten(group);
-  const name = safeName(docs[0].title);
+export async function product(groups: Group[], format: Format, scheme: Scheme, bm: Preferences['bm'], check: () => void, cloud = false) {
+  const name = safeName(groups[0].docs[0].title);
   if (format === 'zip') {
-    const files = new Map<string, Blob>();
-    for (const a of group.assets) if (a.pack && !a.remote) {
-      if (!a.file) throw new Error('缺少随包附件 / Missing bundled file: ' + a.name);
-      files.set(a.path, a.file);
-    }
-    // ZIP 的附件去向独立于单独上传。随包项优先用相对路径，即便也单独上传。
-    const packed = group.docs.map((d, i) => ({ ...d, markdown: files.size ?
-      rewritten({ docs: [d], assets: group.assets.filter(a => !files.has(a.path)) })[0].markdown : docs[i].markdown }));
-    return { name: name + '.zip', file: await archive(packed, files) };
+    if (cloud && groups.length !== 1) throw new Error('上云 ZIP 不能跨目标。 / One destination per cloud ZIP.');
+    const bundles = groups.map(group => {
+      const files = new Map<string, Blob>();
+      for (const a of group.assets) if (!a.remote && (cloud ? a.cloudPack : a.pack)) {
+        if (!a.file) throw new Error('缺少随包附件 / Missing bundled file: ' + a.name);
+        files.set(a.path, a.file);
+      }
+      const docs = rewritten({ docs: group.docs, assets: group.assets.filter(a => !files.has(a.path)) });
+      return { docs, files };
+    });
+    return { name: name + '.zip', file: await archive(bundles) };
   }
+  const docs = groups.flatMap(rewritten);
   if (docs.length !== 1) throw new Error('多篇文档请选择 ZIP / Select ZIP for multiple documents.');
   if (format === 'md') return { name: name + '.md', file: new Blob([docs[0].markdown], { type: 'text/markdown' }) };
   if (format === 'html' || format === 'bm') {

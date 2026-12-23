@@ -1,4 +1,4 @@
-import { binding, clearLegacy, newScheme, newTarget, SETTINGS, validate, validateSettings, type Vault, type DataStore } from './config.ts';
+import { binding, clearLegacy, destination, newScheme, newTarget, SETTINGS, validate, validateSettings, type Vault, type DataStore } from './config.ts';
 import { accessUrl, createStorage, presets } from './storage/s3.ts';
 import { objectKey, scope, type Transfers } from './storage/transfers.ts';
 import type { Credentials, Storage, Target } from './storage/types.ts';
@@ -78,7 +78,7 @@ export function manager(ctx: Context, actions: Pick<ManagerActions, 'settings' |
     const row = transfers.get(id, dest);
     return { dest, row };
   };
-  const address = (d: Target) => [d.name, d.endpoint, d.bucket, d.visibility, d.publicBase].filter(Boolean).join(' · ');
+  const address = (d: Target) => destination(d, t);
   const candidates = new Map<string, number>();
   let listing = '';
   return {
@@ -90,8 +90,11 @@ export function manager(ctx: Context, actions: Pick<ManagerActions, 'settings' |
       await confirm(t('上传这些本机文件？', 'Upload these local files?'), [address(dest),
         t('同内容可复用。满 16 MiB 使用分片，未合并的分片可能产生费用。', 'May reuse matching files. Multipart from 16 MiB; unfinished parts may cost extra.'),
         ...items.map(i => i.name + ' · ' + i.file.size + ' B → ' + i.key)].join('\n'));
-      if (target(id) !== dest) throw new Error(t('目标已变化。', 'Destination changed.'));
-      const done = await Promise.allSettled(items.map(item => transfers.send(dest, item)));
+      const check = () => {
+        if (target(id) !== dest) throw new Error(t('目标已变化。', 'Destination changed.'));
+      };
+      check();
+      const done = await Promise.allSettled(items.map(async item => transfers.send(dest, { ...item, check })));
       if (done.some(r => r.status === 'rejected')) throw new Error(t('部分文件未完成，请查看任务。', 'Some files failed. Check transfers.'));
     },
     async copy(id, seconds) {
@@ -106,7 +109,8 @@ export function manager(ctx: Context, actions: Pick<ManagerActions, 'settings' |
     },
     async download(id) {
       const { dest, row } = resolve(id);
-      download(row.name, await use(dest, vault.get(dest), s => s.download(row.key)));
+      const { file } = await use(dest, vault.get(dest), s => s.download(row.key));
+      download(row.name, file);
     },
     async forget(id) {
       await confirm(t('移除记录？', 'Forget this record?'), transfers.get(id).key + '\n' + t('不删除云端文件。可按前缀重新认领。', 'Cloud file stays. Import again by prefix.'));
@@ -133,7 +137,13 @@ export function manager(ctx: Context, actions: Pick<ManagerActions, 'settings' |
       if (!file) throw new Error(t('请重选原文件。', 'Select the original file.'));
       await confirm(t('继续上传？', 'Continue upload?'), [address(dest), file.name + ' · ' + file.size + ' B → ' + row.key].join('\n'));
       resolve(id);
-      await transfers.send(dest, { file, name: row.name, source: row.source, key: row.key }, id);
+      await transfers.send(dest, { file, name: row.name, source: row.source, key: row.key, check: () => resolve(id) }, id);
+    },
+    async verify(id) {
+      const { dest, row } = resolve(id);
+      await confirm(t('核对云端文件？', 'Verify uploaded file?'), [address(dest), row.key + ' · ' + row.size + ' B',
+        t('会下载该对象并对比原文件内容，可能产生流量费用。不上传、不删除。', 'Downloads and compares this object. Data charges may apply. No upload or deletion.')].join('\n'));
+      await transfers.verify(resolve(id).dest, id);
     },
     async abandon(id) {
       const { dest, row } = resolve(id);

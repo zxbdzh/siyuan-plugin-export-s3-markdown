@@ -379,6 +379,21 @@
           </select>
         </div>
       </div>
+      <div class="s3x-field">
+        <label class="s3x-label" for="s3x-file-rule">{t("默认勾选", "Preselect files")}</label>
+        <div class="s3x-ctl">
+          <select class="s3x-select" id="s3x-file-rule" value={active.attachments ?? ""} on:change={event => {
+            if (!active) return;
+            const value = event.currentTarget.value;
+            active.attachments = value === 'images' || value === 'all' || value === 'none' ? value : undefined;
+          }}>
+            <option value="">{t("跟随导出方案", "Use export scheme")}</option>
+            <option value="images">{t("仅本地图片", "Local images only")}</option>
+            <option value="all">{t("所有本地附件", "All local attachments")}</option>
+            <option value="none">{t("不勾选", "None")}</option>
+          </select>
+        </div>
+      </div>
       {/if}
       <div class="s3x-field s3x-field--top">
         <label class="s3x-label" for="s3x-secret">{t("密钥库条目名", "Key store entry")}</label>

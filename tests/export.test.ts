@@ -6,6 +6,7 @@ import { enumerate, readCopies, readAsset } from '../src/host.ts';
 import { format, references, rewrite } from '../src/export/markdown.ts';
 import { prepare, rewritten, uploadGroup } from '../src/export/plan.ts';
 import { archive } from '../src/export/archive.ts';
+import { product } from '../src/export/deliver.ts';
 import { Transfers } from '../src/storage/transfers.ts';
 import type { Storage } from '../src/storage/types.ts';
 import { picList } from '../src/storage/piclist.ts';
@@ -127,7 +128,7 @@ test('只取指定选区，拒绝加密批量，引用与嵌入不展开，代�
 
 test('离线 ZIP 层级、重名、相对互链、随包附件及未选引用', async () => {
   const doc = { ...source, parents: ['分类'], markdown: '[下一篇](siyuan://blocks/next) ![封面](assets/a.png) [不选](assets/x.pdf)' };
-  const blob = await archive([doc, { ...doc, id: 'next', markdown: '第二篇' }], new Map([['assets/a.png', new Blob(['image'])]]));
+  const blob = await archive([{ docs: [doc, { ...doc, id: 'next', markdown: '第二篇' }], files: new Map([['assets/a.png', new Blob(['image'])]]) }]);
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   const contents = await zip.file('分类/文章.md')!.async('string');
   assert.equal(contents, '[下一篇](%E6%96%87%E7%AB%A0-2.md) ![封面](../assets/a.png) [不选](assets/x.pdf)');
@@ -189,4 +190,86 @@ test('同一清单上传结果未知时不允许第二次写入', async () => {
   await assert.rejects(uploadGroup(g, transfers, () => {}));
   assert.equal(attempts, 1);
   assert.equal([...transfers.rows.values()][0].state, 'unknown');
+  const dest = prefs.targets[0], key = g.assets[0].key;
+  const [id] = transfers.rows.keys();
+  let remote = 'assets/y.png';
+  const restarted = new Transfers(store, vault, () => {}, () => ({ ...mockStorage([]),
+    async upload() { attempts++; throw new Error('unexpected upload'); },
+    async download(path) {
+      assert.equal(path, key);
+      if (!remote) throw new Error('denied');
+      return { file: new Blob([remote]), etag: 'ok-' + path };
+    },
+  }));
+  await restarted.restore();
+  await assert.rejects(restarted.verify(dest, id), /不符/);
+  remote = '';
+  await assert.rejects(restarted.verify(dest, id), /denied/);
+  assert.equal(restarted.get(id).state, 'unknown');
+  await assert.rejects(uploadGroup(g, restarted, () => {}));
+  remote = 'assets/x.png';
+  await restarted.verify(dest, id);
+  await restarted.restore();
+  assert.equal(restarted.get(id).state, 'done');
+  await uploadGroup(g, restarted, () => {});
+  assert.ok(g.assets[0].url?.endsWith(key));
+  assert.equal(attempts, 1);
+});
+
+test('跨笔记本的同一附件按各自目标改链，本地随包不会默认装入上云包', async () => {
+  const store = memory(); store.values.set('s3-config.json', old);
+  const { prefs } = await loadSettings(store);
+  prefs.targets.push({ ...prefs.targets[0], id: 'other', attachments: 'all' });
+  prefs.notebooks.other = 'other';
+  const docs = [source, { ...source, title: '乙', id: 'second', box: 'other' }]
+    .map(d => ({ ...d, markdown: '![图](assets/shared.png) [合同](assets/private.pdf)' }));
+  const scheme = newScheme();
+  const groups = await prepare(docs, scheme, prefs, async path => new Blob([path]));
+  assert.deepEqual(groups.map(g => g.assets[1].selected), [false, true]);
+  for (const [i, g] of groups.entries()) {
+    g.assets[0].pack = false;
+    g.assets[0].url = `https://cdn${i}.test/image`;
+  }
+  const build = async (batch: typeof groups, cloud: boolean) => {
+    const out = await product(batch, 'zip', scheme, prefs.bm, () => {}, cloud);
+    return JSZip.loadAsync(await out.file.arrayBuffer());
+  };
+  const local = await build(groups, false);
+  assert.match(await local.file('文章.md')!.async('string'), /cdn0\.test/);
+  assert.match(await local.file('乙.md')!.async('string'), /cdn1\.test/);
+  assert.ok(local.file('assets/private.pdf'));
+  await assert.rejects(build(groups, true));
+  const first = await build([groups[0]], true);
+  assert.equal(first.file('乙.md'), null);
+  assert.equal(first.file('assets/private.pdf'), null);
+  groups[0].assets[1].cloudPack = true;
+  assert.ok((await build([groups[0]], true)).file('assets/private.pdf'));
+});
+
+test('排队后目标改变，不提交已过期的外发清单', async () => {
+  const store = memory(); store.values.set('s3-config.json', old);
+  const { prefs } = await loadSettings(store);
+  const dest = prefs.targets[0], writes: string[] = [];
+  const vault = new Vault(() => ''); vault.session.set(binding(dest), creds);
+  const transfers = new Transfers(store, vault, () => {}, () => mockStorage(writes));
+  let valid = true;
+  const job = transfers.send(dest, { key: 'x', file: new Blob(['file']), name: 'x', source: 'test',
+    check() { if (!valid) throw new Error('expired'); } });
+  valid = false;
+  await assert.rejects(job, /expired/);
+  assert.equal(writes.length, 0);
+});
+
+test('PicList 返回结果未知时不重发清单、不留下无法操作的 S3 任务', async t => {
+  const { prefs } = await loadSettings(memory());
+  Object.assign(prefs.targets[0], { provider: 'piclist', endpoint: 'https://image.test' });
+  let sends = 0;
+  t.mock.method(globalThis, 'fetch', async () => { sends++; throw new Error('timeout'); });
+  const [g] = await prepare([{ ...source, markdown: '![X](assets/a.png)' }], newScheme(), prefs,
+    async () => new Blob(['x'], { type: 'image/png' }));
+  const transfers = new Transfers(memory(), new Vault(() => ''), () => {});
+  await assert.rejects(uploadGroup(g, transfers, () => {}));
+  await assert.rejects(uploadGroup(g, transfers, () => {}), /结果未知/);
+  assert.equal(sends, 1);
+  assert.equal(transfers.rows.size, 0);
 });

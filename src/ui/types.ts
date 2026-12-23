@@ -74,5 +74,6 @@ export interface ManagerActions {
   claim(targetId: string, keys: string[]): Promise<void>;
   pause(id: string): void;
   resume(id: string, file?: File): Promise<void>;
+  verify(id: string): Promise<void>;
   abandon(id: string): Promise<void>;
 }

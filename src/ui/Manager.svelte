@@ -39,8 +39,8 @@
   let claimListed = false;
 
   // 目标列表异步到达时仍能选到有效目标：未选或已不存在时回退到第一个。
-  $: targets = prefs.targets.filter(target => target.provider !== 'piclist');
-  $: uploadTargetId = targets.find(item => item.id === uploadTarget)?.id || targets[0]?.id || '';
+  $: targets = prefs.targets.filter(target => target.provider !== 'piclist' && target.endpoint && target.bucket);
+  $: uploadTargetId = targets.find(item => item.id === uploadTarget)?.id || targets.find(item => item.id === prefs.defaultTarget)?.id || targets[0]?.id || '';
   $: claimTargetId = targets.find(item => item.id === claimTarget)?.id || targets[0]?.id || '';
   $: resetList(claimTargetId, claimPrefix, prefs);
   function resetList(..._inputs: unknown[]) {
@@ -118,7 +118,7 @@
     exportNote = "";
     try {
       await actions.exportCurrent(scope);
-      exportNote = t("已发起导出，结果见下方任务。", "Export started; see tasks below.");
+      exportNote = t("已打开清单，尚未发送。", "Review the list. Nothing sent yet.");
     } catch (error) {
       exportError = message(error);
     }
@@ -139,10 +139,11 @@
 
   async function listCandidates(more = false) {
     claimError = "";
+    if (!claimTargetId || !claimPrefix.trim()) return;
     claimBusy = true;
     try {
       const target = claimTargetId, prefix = claimPrefix, snapshot = prefs;
-      const page = await actions.list(target, prefix.trim(), more ? claimCursor : undefined);
+      const page = await actions.list(target, prefix, more ? claimCursor : undefined);
       if (target !== claimTargetId || prefix !== claimPrefix || snapshot !== prefs) return;
       claimItems = more ? [...claimItems, ...page.items] : page.items;
       claimCursor = page.cursor;
@@ -206,7 +207,8 @@
     <div class="s3x-field">
       <label class="s3x-label" for="s3x-m-uptarget">{t("目标", "Target")}</label>
       <div class="s3x-ctl">
-        <select class="s3x-select" id="s3x-m-uptarget" bind:value={uploadTarget}>
+        <select class="s3x-select" id="s3x-m-uptarget" disabled={!targets.length || uploadBusy} value={uploadTargetId} on:change={e => uploadTarget = e.currentTarget.value}>
+          {#if !targets.length}<option value="">{t("请先在设置中添加 S3 目标", "Configure an S3 target first")}</option>{/if}
           {#each targets as target (target.id)}
             <option value={target.id}>{target.name || target.id}</option>
           {/each}
@@ -307,9 +309,14 @@
                         {task.state === "failed" ? t("重试", "Retry") : t("继续", "Resume")}
                       </button>
                     {/if}
+                    {#if task.state === 'unknown'}
+                      <button class="s3x-ghost" type="button" disabled={rowBusy[task.id]} on:click={() => run(task.id, () => actions.verify(task.id))}>
+                        {t("核对云端文件", "Verify uploaded file")}
+                      </button>
+                    {/if}
                     {#if task.state === 'paused' || task.state === 'failed' || task.state === 'unknown'}
                       <!-- 宿主负责最终确认；放弃只中止本任务尚未合并的分片，已完成对象不删除。 -->
-                      <button class="s3x-danger" type="button" on:click={() => run(task.id, () => actions.abandon(task.id))}>
+                      <button class="s3x-danger" type="button" disabled={rowBusy[task.id]} on:click={() => run(task.id, () => actions.abandon(task.id))}>
                         {t("放弃上传", "Abandon")}
                       </button>
                     {/if}
@@ -443,8 +450,8 @@
                   </div>
                   <p class="s3x-help">
                     {t(
-                      "移除记录只删本机索引，不删除云端文件；临时链接到期后失效，持有链接的人在有效期内都能访问。",
-                      "Removing a record only deletes the local index, not the cloud file; temporary links expire and anyone holding one can access the file until then."
+                      "移除记录会随工作空间同步，不删除云端文件。临时链接到期前，持有人可访问。",
+                      "Removing a synced record keeps the cloud file. Anyone with a temporary URL can access it until expiry."
                     )}
                   </p>
                   {#if rowError[item.id]}<p class="s3x-err" role="alert">{rowError[item.id]}</p>{/if}
@@ -461,14 +468,15 @@
     <h2 class="s3x-h">{t("认领旧资源", "Claim old resources")}</h2>
     <p class="s3x-help">
       {t(
-        "只列出你指定的前缀下的文件；不按 siyuan-assets/ 自动推断归属。认领只在本机补一条记录，不改云端文件。",
-        "Lists only files under the prefix you specify; ownership is never inferred from siyuan-assets/. Claiming adds a local record only and changes no cloud file."
+        "仅列出指定前缀下的文件。认领只补充工作空间记录，不修改云端文件。",
+        "Lists only the given prefix. Claiming adds a workspace record without changing the cloud file."
       )}
     </p>
     <div class="s3x-field">
       <label class="s3x-label" for="s3x-m-ctarget">{t("目标", "Target")}</label>
       <div class="s3x-ctl">
-        <select class="s3x-select" id="s3x-m-ctarget" bind:value={claimTarget}>
+        <select class="s3x-select" id="s3x-m-ctarget" disabled={!targets.length || claimBusy} value={claimTargetId} on:change={e => claimTarget = e.currentTarget.value}>
+          {#if !targets.length}<option value="">{t("请先在设置中添加 S3 目标", "Configure an S3 target first")}</option>{/if}
           {#each targets as target (target.id)}
             <option value={target.id}>{target.name || target.id}</option>
           {/each}

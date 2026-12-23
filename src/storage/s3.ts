@@ -359,7 +359,7 @@ export function createStorage(t: Target, c: Credentials): Storage {
         if (!result.Body) throw new Error();
         const bytes = new Uint8Array(await result.Body.transformToByteArray());
         if (!result.ContentEncoding && result.ContentLength !== undefined && bytes.length !== result.ContentLength) throw new Error();
-        return new Blob([bytes], { type: result.ContentType });
+        return { file: new Blob([bytes], { type: result.ContentType }), etag: result.ETag, encryption: result.ServerSideEncryption };
       } catch (error) {
         throw new Error(`下载未完成：${reason(error)}`);
       }

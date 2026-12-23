@@ -11,6 +11,7 @@ export interface Target {
   publicBase: string;
   visibility: 'public' | 'private' | 'unknown';
   secretName: string;
+  attachments?: 'images' | 'all' | 'none';
   fileField?: string;
   cacheControl?: string;
   contentType?: string;
@@ -59,7 +60,7 @@ export interface Storage {
   exists(key: string, etag: string): Promise<boolean>;
   check(): Promise<string>;
   list(prefix: string, cursor?: string): Promise<{ items: { key: string; size: number }[]; cursor?: string }>;
-  download(key: string): Promise<Blob>;
+  download(key: string): Promise<{ file: Blob; etag?: string; encryption?: string }>;
   share(key: string, seconds: number): Promise<string>;
   abandon(checkpoint: Checkpoint): Promise<void>;
   close(): void;

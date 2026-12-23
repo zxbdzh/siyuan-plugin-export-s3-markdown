@@ -60,6 +60,10 @@ window.fetch = async (url, init) => {
     if (req.method === 'PUT') {
       if (qa.fail) return new Response(null,{status:403});
       qa.puts.push({path:new URL(req.url).pathname, text:await req.text()});
+      if (qa.loseReply) throw new TypeError('Simulated network error');
+    } else if(req.method === 'GET') {
+      const item = qa.puts.find(p => p.path === new URL(req.url).pathname);
+      return item ? new Response(item.text,{headers:{ETag:'"test-object"'}}) : new Response(null,{status:404});
     } else if(req.method !== 'HEAD') throw Error('Unexpected method');
     return new Response(null,{headers:{ETag:'"test-object"'}});
   }

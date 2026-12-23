@@ -12,28 +12,47 @@ function relative(from: string, to: string) {
   return '../'.repeat(src.length) + dest.map(p => encodeURIComponent(p).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/');
 }
 
-export async function archive(docs: DocumentCopy[], files: Map<string, Blob>) {
+export async function archive(groups: { docs: DocumentCopy[]; files: Map<string, Blob> }[]) {
   const zip = new JSZip();
-  const used = new Set<string>();
-  function unique(base: string, ext: string) {
+  const used = new Set(['assets']);
+  function unique(base: string, ext = '') {
     let path = base + ext;
     for (let i = 2; used.has(path.toLowerCase()); i++) path = base + '-' + i + ext;
     used.add(path.toLowerCase());
     return path;
   }
-  const names = new Map(docs.map(d => [d.id, unique([...d.parents, d.title].map(safeName).join('/'), '.md')]));
-  const assets = new Map<string, string>();
-  for (const [path, file] of files) {
-    const name = path.split('/').pop()!;
-    const ext = /\.[a-zA-Z0-9]{1,12}$/.exec(name)?.[0] || '';
-    const dest = unique('assets/' + safeName(name.slice(0, name.length - ext.length)), ext);
-    assets.set(path, dest);
-    zip.file(dest, await file.arrayBuffer());
+  // 文件和目录共用命名空间，避免解压到不区分大小写的文件系统时冲突。
+  const dirs = new Map<string, string>();
+  const names = new Map<string, string>();
+  for (const { docs } of groups) for (const doc of docs) {
+    let parent = '';
+    for (const title of doc.parents) {
+      const id = JSON.stringify([doc.box, parent, title]);
+      if (!dirs.has(id)) dirs.set(id, unique(parent + safeName(title)) + '/');
+      parent = dirs.get(id)!;
+    }
+    names.set(doc.id, unique(parent + safeName(doc.title), '.md'));
   }
-  for (const doc of docs) {
-    const here = names.get(doc.id)!;
-    const links = (map: Map<string, string>) => new Map([...map].map(([k, v]) => [k, relative(here, v)]));
-    zip.file(here, rewrite(doc.markdown, links(assets), links(names)));
+  const packed = new Map<Blob, string>();
+  for (const { docs, files } of groups) {
+    // 两组笔记可能引用同一路径，但用户只在其中一组勾选了随包。
+    const assets = new Map<string, string>();
+    for (const [path, file] of files) {
+      let dest = packed.get(file);
+      if (!dest) {
+        const name = path.split('/').pop()!;
+        const ext = /\.[a-zA-Z0-9]{1,12}$/.exec(name)?.[0] || '';
+        dest = unique('assets/' + safeName(name.slice(0, name.length - ext.length)), ext);
+        packed.set(file, dest);
+        zip.file(dest, await file.arrayBuffer());
+      }
+      assets.set(path, dest);
+    }
+    for (const doc of docs) {
+      const here = names.get(doc.id)!;
+      const links = (map: Map<string, string>) => new Map([...map].map(([k, v]) => [k, relative(here, v)]));
+      zip.file(here, rewrite(doc.markdown, links(assets), links(names)));
+    }
   }
   return new Blob([await zip.generateAsync({ type: 'arraybuffer' })], { type: 'application/zip' });
 }

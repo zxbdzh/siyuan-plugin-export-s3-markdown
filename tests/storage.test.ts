@@ -109,7 +109,7 @@ test('连接只读、存在要求相同 ETag、下载失败不返回假文件、
   denied = false;
   assert.equal(await storage.exists(key, 'same'), true);
   assert.equal(await storage.exists(key, 'different'), false);
-  const blob = await storage.download(key);
+  const { file: blob } = await storage.download(key);
   assert.equal(blob.type, 'text/plain');
   assert.equal(await blob.text(), 'hi');
   short = true;

@@ -17,6 +17,7 @@ export interface Item {
   source: string;
   file: Blob;
   key: string;
+  check?: () => void;
 }
 export interface Journal extends DataStore { list(): Promise<string[]> }
 
@@ -104,6 +105,31 @@ export class Transfers {
     for (const c of this.controllers.values()) c.abort();
     this.vault.session.clear();
   }
+  async verify(t: Target, id: string) {
+    const row = this.get(id, t);
+    if (this.stopped || row.state !== 'unknown' || !row.fingerprint || this.controllers.has(id)) {
+      throw new Error('无法核对当前任务 / Cannot verify this task.');
+    }
+    const client = this.open(t, this.vault.get(t));
+    this.controllers.set(id, new AbortController());
+    try {
+      // ETag 不一定是内容摘要；只读回本次路径，不能凭同名、同大小或存在就认定上传成功。
+      const { file, etag, encryption } = await client.download(row.key);
+      if (t.encryption && encryption !== t.encryption) throw new Error('未能确认要求的加密方式 / Encryption not verified.');
+      if (file.size !== row.size || await fingerprint(file) !== row.fingerprint) {
+        throw new Error('云端内容与原文件不符，未重传。 / Different contents. Nothing resent.');
+      }
+      if (this.stopped || this.get(id, t) !== row) throw new Error('任务已变化 / Task changed.');
+      const done: Row = { ...row, etag, state: 'done', bytes: row.size };
+      delete done.checkpoint;
+      delete done.needsFile;
+      delete done.resumable;
+      delete done.message;
+      await this.journal.write('s3-' + id + '.json', done);
+      this.rows.set(id, done);
+      this.notify();
+    } finally { client.close(); this.controllers.delete(id); }
+  }
   async abandon(t: Target, id: string) {
     const row = this.get(id, t);
     if (row.state === 'done' || this.controllers.has(id)) throw new Error('请先暂停传输，不能取消已完成对象。');
@@ -112,6 +138,7 @@ export class Transfers {
       const client = this.open(t, this.vault.get(t));
       try { await client.abandon(row.checkpoint); } finally { client.close(); }
     }
+    if (this.get(id, t) !== row) throw new Error('记录已更新，请重新核对。');
     await this.forget(id);
   }
 
@@ -119,10 +146,11 @@ export class Transfers {
     // 同一清单内点重试必须接回原任务，尤其不能绕过结果未知或分片校验。
     if (!resumeId && t.provider !== 'piclist') {
       const existing = [...this.rows.values()].find(r => r.scope === scope(t) && r.key === item.key);
-      if (existing?.state === 'done') throw new Error('该路径已有记录，请重新生成清单。');
+      if (existing?.state === 'done') return this.reuseCompleted(t, existing, item);
       resumeId = existing?.id;
     }
     validate(t);
+    item.check?.();
     const row: Row = resumeId ? this.get(resumeId, t) : {
       id: uid(), scope: scope(t), name: item.name, source: item.source, key: item.key, size: item.file.size,
       targetId: t.id, targetName: t.name, state: 'waiting', date: Date.now(), claimed: false, bytes: 0,
@@ -136,13 +164,24 @@ export class Transfers {
     this.rows.set(row.id, row);
     this.notify();
     // 一次只读取和提交一个文件；同一会话中的相同资源也不会竞态创建两个对象。
-    const run = this.tail.then(() => this.transfer(t, item.file, row, control.signal, !!resumeId))
+    const run = this.tail.then(() => this.transfer(t, item.file, row, control.signal, !!resumeId, item.check))
       .finally(() => { this.controllers.delete(row.id); this.notify(); });
     this.tail = run.then(() => {}, () => {});
     return run;
   }
 
-  private async transfer(t: Target, file: Blob, row: Row, signal: AbortSignal, resume: boolean) {
+  private async reuseCompleted(t: Target, row: Row, item: Item) {
+    // 管理页可能已核对成功；旧清单再次交付只能指向已核对的内容，不能覆盖原路径。
+    if (!row.claimed && row.etag && row.fingerprint === await fingerprint(item.file)) {
+      item.check?.();
+      const client = this.open(t, this.vault.get(t));
+      try {
+        if (await client.exists(row.key, row.etag)) return accessUrl(t, row.key);
+      } finally { client.close(); }
+    }
+    throw new Error('无法确认该路径的原文件，请重新生成清单。 / Reopen the export to use a new key.');
+  }
+  private async transfer(t: Target, file: Blob, row: Row, signal: AbortSignal, resume: boolean, check?: () => void) {
     let client: Storage | undefined;
     let submitted = false;
     const pic = t.provider === 'piclist';
@@ -153,6 +192,7 @@ export class Transfers {
       row.needsFile = true;
       row.message = undefined;
       if (signal.aborted) throw new Error('已暂停');
+      check?.();
       const creds = this.vault.get(t);
       if (!pic) {
         client = this.open(t, creds);
@@ -171,6 +211,8 @@ export class Transfers {
       row.state = 'uploading';
       if (!pic) await this.save(row);
       if (signal.aborted) throw new Error('已暂停');
+      // 排队、计算指纹及写恢复记录都可能耗时；真正发送前必须再核对清单。
+      check?.();
       if (!client) {
         const url = await picList(t, file, row.name, creds.secretAccessKey, signal);
         this.rows.delete(row.id);
@@ -192,7 +234,11 @@ export class Transfers {
       const uncertain = submitted || (e instanceof Error && e.name === 'UncertainUpload');
       row.state = uncertain ? 'unknown' : signal.aborted ? 'paused' : 'failed';
       row.message = submitted ? '已写入，但记录未保存，请核对云端。' : message(e);
-      if (!pic && !this.stopped) await this.save(row);
+      if (pic) {
+        this.rows.delete(row.id);
+        throw e;
+      }
+      if (!this.stopped) await this.save(row);
       throw new Error(row.message);
     } finally { client?.close(); }
   }

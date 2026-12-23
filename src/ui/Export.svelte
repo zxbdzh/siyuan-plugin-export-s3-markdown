@@ -6,6 +6,7 @@
   import type { DocumentCopy } from '../export/markdown.ts';
   import { download, copy, product, conversions, type Format, type Confirm } from '../export/deliver.ts';
   import { kernel } from '../host.ts';
+  import { destination as describe } from '../config.ts';
 
   export let prefs: Preferences;
   export let sources: Source[];
@@ -24,13 +25,15 @@
   let format = initial;
   let busy = false, error = '', progress = '', cloud = false, directory = '';
   let attempted = false;
+  // 同一清单重试复用已生成的字节和任务路径，不能把结果未知的 ZIP 变成一次新上传。
+  const products = new Map<Group, { selection: string; out: { file: Blob; name: string }; key: string; sent: boolean }>();
   $: managed = ['md', 'html', 'zip', 'bm', 'assets'].includes(format);
   $: pack = format === 'zip';
   $: canCopy = ['md', 'html', 'bm'].includes(format);
   const size = (file: Blob) => file.size.toLocaleString() + ' B';
   const warning = t('上传不保证读者可访问。私有地址需要授权。S3 单文件满 16 MiB 才用分片；未完成分片可能计费。',
     'Reader access is unverified. Private URLs require authorization. S3 multipart starts at 16 MiB; unfinished parts may incur costs.');
-  const destination = (g: Group) => g.target ? [g.target.name, g.target.endpoint, g.target.bucket, g.target.publicBase, g.target.visibility].filter(Boolean).join(' · ') : '—';
+  const destination = (g: Group) => g.target ? describe(g.target, t) : '—';
   function eligible(group: Group, index: number) {
     const a = group.assets[index];
     return !!group.target && (!a.remote || !!remoteUrl(a.path)) && (group.target.provider !== 'piclist' || (a.image && !a.remote));
@@ -43,14 +46,13 @@
       scheme = next;
       format = docs.length > 1 ? 'zip' : next.format;
       cloud = false;
+      products.clear();
     } catch (e) { error = message(e); } finally { busy = false; }
   }
   function changeTarget(g: Group, id: string) {
+    products.delete(g);
     g.target = prefs.targets.find(t => t.id === id);
     g.conflict = false;
-    for (const a of g.assets) {
-      if (!a.remote) a.selected = a.image ? scheme.attachments !== 'none' : scheme.attachments === 'all';
-    }
     setKeys(g, scheme);
     groups = groups;
   }
@@ -63,6 +65,14 @@
     check();
     await checkAccess(sources);
     check();
+  }
+  async function reread(a: Group['assets'][number]) {
+    busy = true;
+    try {
+      check();
+      a.file = await readAsset(a.path);
+      a.error = undefined;
+    } catch (e) { a.error = message(e); } finally { groups = groups; busy = false; }
   }
   async function send(g: Group) {
     const remote = g.assets.filter(a => a.remote && a.selected && !a.file);
@@ -111,9 +121,12 @@
       }
       if (format === 'assets' && !groups.some(g => g.assets.some(a => a.selected))) throw new Error(t('请先选择附件。', 'Select files first.'));
       if (managed && format !== 'assets') {
-        const omitted = groups.flatMap(g => g.assets.filter(a => !a.remote && !a.selected && !(pack && a.pack)));
-        if (omitted.length) await confirm(t('保留未交付的本地链接？', 'Keep unresolved local links?'),
+        const omitted = groups.flatMap(g => g.assets.filter(a => !a.remote && !a.selected && (!pack || !a.pack || (cloud && !a.cloudPack))));
+        if (omitted.length) await approve(t('保留未交付的本地链接？', 'Keep unresolved local links?'),
           t('读者可能打不开这些附件。可取消并选用 ZIP。', 'Readers may not be able to open these files. Cancel to use ZIP.') + '\n' + omitted.map(a => a.path).join('\n'));
+      }
+      if (pack && groups.some(g => g.assets.some(a => (a.pack || (cloud && a.cloudPack)) && !a.file))) {
+        throw new Error(t('有随包附件无法读取，请重开清单或取消勾选。', 'A bundled file is missing. Reopen or uncheck it.'));
       }
       if (managed) for (const g of groups) {
         progress = g.target?.name || '';
@@ -123,27 +136,33 @@
       if (format === 'bm') await approve(t('发送正文到排版服务？', 'Send body to typesetter?'), prefs.bm.url + ' · ' + prefs.bm.platform + '\n' + names + '\n' +
         t('包含所选正文、链接、方案前后缀及排版配置，不投稿。', 'Includes text, links, prefix, suffix and style settings. Does not publish.'));
       if (format !== 'assets') {
-        const outputs = [];
-        const split = cloud && pack;
-        const batches = split ? groups : [{ docs: groups.flatMap(g => g.docs), assets: groups.flatMap(g => g.assets), target: groups[0].target }];
-        for (const g of batches) {
-          check();
-          const out = await product(g, format, scheme, prefs.bm, check);
-          outputs.push(out);
-          check();
-          if (cloud && managed) {
-            if (!g.target || g.target.provider === 'piclist') throw new Error(t('成品上传需选择 S3 目标。', 'Choose S3 for finished files.'));
-            const key = objectKey(g.target, out.name, scheme.naming);
-            const manifest = g.docs.map(d => d.title);
-            if (pack) manifest.push(...g.assets.filter(a => a.pack && !a.remote).map(a => a.path));
-            await approve(t('另外上传成品及以下内容？', 'Also upload this file and its contents?'),
-              [destination(g), key, size(out.file), warning, ...manifest].join('\n'));
-            await transfers.send(g.target, { ...out, key, source: g.docs.map(d => d.id).join(', ') });
+        const local = await product(groups, format, scheme, prefs.bm, check);
+        check();
+        if (cloud && managed) for (const g of groups) {
+          if (!g.target || g.target.provider === 'piclist') throw new Error(t('成品上传需选择 S3 目标。', 'Choose S3 for finished files.'));
+          const selection = JSON.stringify([format, g.assets.map(a => [a.selected && a.url, pack && a.cloudPack])]);
+          let item = products.get(g);
+          if (!item || item.selection !== selection) {
+            const out = pack ? await product([g], format, scheme, prefs.bm, check, true) : local;
+            item = { selection, out, key: objectKey(g.target, out.name, scheme.naming), sent: false };
+            products.set(g, item);
           }
+          if (item.sent) continue;
+          check();
+          const manifest = g.docs.map(d => [...d.parents, d.title].join(' / ') + ' · ' + d.id);
+          if (pack) manifest.push(...g.assets.filter(a => a.cloudPack && !a.remote).map(a => a.path + ' · ' + size(a.file!)));
+          await approve(t('另外上传成品及以下内容？', 'Also upload this file and its contents?'),
+            [destination(g), item.key, size(item.out.file), warning, ...manifest].join('\n'));
+          attempted = true;
+          await transfers.send(g.target, { ...item.out, key: item.key, source: g.docs.map(d => d.id).join(', '), check });
+          item.sent = true;
         }
         check();
-        if (clipboard) await copy(await outputs[0].file.text(), format !== 'md');
-        else for (const out of outputs) download(out.name, out.file);
+        if (clipboard) {
+          const body = await local.file.text();
+          check();
+          await copy(body, format !== 'md');
+        } else download(local.name, local.file);
       }
       finish(format === 'assets' ? t('所选附件已处理，未发送正文。', 'Selected files processed. No document sent.') :
         clipboard ? t('已复制副本。', 'Copy ready.') : t('已发起下载。', 'Download requested.'));
@@ -208,9 +227,13 @@
                   <span class="s3x-muted">{a.file ? size(a.file) : ''}</span>
                   {#if a.selected && g.target}<div class="s3x-mono">{a.url || a.key}</div>{/if}
                   {#if a.error}<p class="s3x-err">{a.error}</p>{/if}
+                  {#if !a.file && !a.remote}<button type="button" class="s3x-ghost" on:click={() => reread(a)}>{t('重新读取', 'Read again')}</button>{/if}
                 </div>
                 <div class="s3x-actions">
-                  {#if pack && !a.remote}<label class="s3x-check"><input type="checkbox" bind:checked={a.pack} />{t('随包', 'In ZIP')}</label>{/if}
+                  {#if pack && !a.remote}
+                    <label class="s3x-check"><input type="checkbox" bind:checked={a.pack} />{t('本地包', 'Local ZIP')}</label>
+                    {#if cloud}<label class="s3x-check"><input type="checkbox" bind:checked={a.cloudPack} />{t('上云包', 'Cloud ZIP')}</label>{/if}
+                  {/if}
                   <label class="s3x-check"><input type="checkbox" disabled={!eligible(g, i) || !!a.url} bind:checked={a.selected}/>{a.url ? t('已上传', 'Sent') : a.remote ? t('转存', 'Import') : t('上传', 'Upload')}</label>
                 </div>
               </div>

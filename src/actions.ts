@@ -97,7 +97,15 @@ export function manager(ctx: Context, actions: Pick<ManagerActions, 'settings' |
       };
       check();
       const done = await Promise.allSettled(items.map(async item => transfers.send(dest, { ...item, check })));
-      if (done.some(r => r.status === 'rejected')) throw new Error(t('部分文件未完成，请查看任务。', 'Some files failed. Check transfers.'));
+      // 已建立的任务由任务行跟踪，核对或重试成功后不会留下过期的批次错误。
+      const errors: string[] = [];
+      for (const [i, result] of done.entries()) {
+        if (result.status !== 'rejected') continue;
+        const item = items[i];
+        if ([...transfers.rows.values()].some(row => row.targetId === id && row.key === item.key)) continue;
+        errors.push(item.name + ' · ' + (result.reason instanceof Error ? result.reason.message : t('无法开始上传', 'Cannot start upload')));
+      }
+      if (errors.length) throw new Error(errors.join('\n'));
     },
     async copy(id, seconds) {
       const { dest, row } = resolve(id);

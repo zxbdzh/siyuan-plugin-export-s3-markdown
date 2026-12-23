@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import JSZip from 'jszip';
 import { binding, clearLegacy, loadSettings, newScheme, SETTINGS, Vault } from '../src/config.ts';
 import { enumerate, readCopies, readAsset } from '../src/host.ts';
+import { manager } from '../src/actions.ts';
 import { format, references, rewrite } from '../src/export/markdown.ts';
 import { prepare, rewritten, uploadGroup } from '../src/export/plan.ts';
 import { archive } from '../src/export/archive.ts';
@@ -244,6 +245,29 @@ test('目标冲突不能猜收件人；切换到本地后不再上传', async ()
   assert.equal(g.target, undefined);
   assert.equal(g.conflict, true);
   assert.equal(g.assets[0].selected, false);
+});
+
+test('管理页已登记的失败只留在任务行，未建任务的错误仍反馈到选文件处', async () => {
+  const store = memory(); store.values.set('s3-config.json', old);
+  const { prefs } = await loadSettings(store);
+  const vault = new Vault(() => ''); vault.session.set(binding(prefs.targets[0]), creds);
+  let puts = 0;
+  const transfers = new Transfers(store, vault, () => {}, () => ({ ...mockStorage([]),
+    async upload() { puts++; throw Object.assign(new Error('timeout'), { name: 'UncertainUpload' }); },
+    async download() { return { file: new Blob(['pdf']), etag: 'confirmed' }; },
+  }));
+  const actions = manager({ prefs, vault, store, transfers, legacy: false, t: zh => zh,
+    async confirm() {}, update() {} }, { settings() {}, async exportCurrent() {} });
+  const files = [new File(['pdf'], 'manual.pdf')];
+  await actions.upload(files, prefs.defaultTarget);
+  const [task] = transfers.rows.values();
+  assert.equal(task.state, 'unknown');
+  assert.match(task.message!, /timeout/);
+  await assert.rejects(actions.upload(files, prefs.defaultTarget), /manual.pdf.*核对云端文件/);
+  await actions.verify(task.id);
+  assert.equal(transfers.get(task.id).state, 'done');
+  assert.equal(transfers.get(task.id).message, undefined);
+  assert.equal(puts, 1);
 });
 
 test('丢失回执后重开清单仍阻止重发，核对成功后新旧清单都复用原路径', async () => {

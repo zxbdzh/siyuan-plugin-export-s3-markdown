@@ -18,7 +18,7 @@
   let shareSeconds: Record<string, number> = {};
 
   let exportError = "";
-  let exportNote = "";
+  let filePicker: HTMLInputElement;
   let uploadTarget = "";
   let uploadFiles: File[] = [];
   let uploadError = "";
@@ -115,10 +115,8 @@
 
   async function runExport(scope: "current" | "branch" | "notebook") {
     exportError = "";
-    exportNote = "";
     try {
       await actions.exportCurrent(scope);
-      exportNote = t("已打开清单，尚未发送。", "Review the list. Nothing sent yet.");
     } catch (error) {
       exportError = message(error);
     }
@@ -130,6 +128,7 @@
     try {
       await actions.upload(uploadFiles, uploadTargetId);
       uploadFiles = [];
+      filePicker.value = "";
     } catch (error) {
       uploadError = message(error);
     } finally {
@@ -172,22 +171,14 @@
 
 <div class="s3x s3x-manager">
   <section class="s3x-section">
-    <div class="s3x-actions">
+    <div class="s3x-actions s3x-heading">
+      <h2 class="s3x-h">{t("导出", "Export")}</h2>
       <button class="s3x-ghost" type="button" on:click={() => actions.settings()}>
         {t("打开设置", "Open settings")}
       </button>
     </div>
-  </section>
-
-  <section class="s3x-section">
-    <h2 class="s3x-h">{t("导出", "Export")}</h2>
-    <p class="s3x-help">
-      {t(
-        "只在你点击时发起；发送前由宿主按接收方展示外发清单。",
-        "Runs only when you click; the host shows the outbound list before anything is sent."
-      )}
-    </p>
-    <div class="s3x-actions">
+    <p class="s3x-help">{t("发送前，按目标逐项确认文档和附件。", "Review documents and files for each destination before sending.")}</p>
+    <div class="s3x-actions s3x-spaced">
       <button class="s3x-btn" type="button" on:click={() => runExport("current")}>
         {t("导出当前文档", "Export current doc")}
       </button>
@@ -198,7 +189,6 @@
         {t("导出整本笔记本", "Export whole notebook")}
       </button>
     </div>
-    {#if exportNote}<p class="s3x-ok" role="status">{exportNote}</p>{/if}
     {#if exportError}<p class="s3x-err" role="alert">{exportError}</p>{/if}
   </section>
 
@@ -207,7 +197,7 @@
     <div class="s3x-field">
       <label class="s3x-label" for="s3x-m-uptarget">{t("目标", "Target")}</label>
       <div class="s3x-ctl">
-        <select class="s3x-select" id="s3x-m-uptarget" disabled={!targets.length || uploadBusy} value={uploadTargetId} on:change={e => uploadTarget = e.currentTarget.value}>
+        <select class="s3x-select" id="s3x-m-uptarget" disabled={!targets.length || uploadBusy} value={uploadTargetId} on:change={e => { uploadTarget = e.currentTarget.value; uploadError = ''; }}>
           {#if !targets.length}<option value="">{t("请先在设置中添加 S3 目标", "Configure an S3 target first")}</option>{/if}
           {#each targets as target (target.id)}
             <option value={target.id}>{target.name || target.id}</option>
@@ -220,9 +210,11 @@
       <div class="s3x-ctl s3x-file">
         <input
           id="s3x-m-files"
+          bind:this={filePicker}
+          disabled={uploadBusy}
           type="file"
           multiple
-          on:change={(event) => (uploadFiles = Array.from(event.currentTarget.files ?? []))}
+          on:change={(event) => { uploadFiles = Array.from(event.currentTarget.files ?? []); uploadError = ''; }}
         />
         <button
           class="s3x-ghost"
@@ -366,8 +358,8 @@
     <div class="s3x-field">
       <span class="s3x-label">{t("时间", "Date")}</span>
       <div class="s3x-ctl s3x-actions">
-        <input type="date" aria-label={t("起始日期", "From date")} bind:value={fromDate} />
-        <input type="date" aria-label={t("结束日期", "To date")} bind:value={toDate} />
+        <input class="s3x-input" type="date" aria-label={t("起始日期", "From date")} bind:value={fromDate} />
+        <input class="s3x-input" type="date" aria-label={t("结束日期", "To date")} bind:value={toDate} />
       </div>
     </div>
     {#if filtered.length === 0}
@@ -376,7 +368,7 @@
         <p>{t("放宽关键词或时间；旧资源可在下方按前缀列出后手动认领。", "Loosen the keyword or dates; claim old files by prefix below.")}</p>
       </div>
     {:else}
-      <div class="s3x-tablewrap">
+      <div class="s3x-tablewrap s3x-spaced">
         <table>
           <thead>
             <tr>

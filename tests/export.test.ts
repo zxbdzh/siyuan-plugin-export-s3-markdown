@@ -296,7 +296,12 @@ test('排队文件先落盘，重启后手动重选；同大小错误文件不�
   const { prefs } = await loadSettings(store);
   const dest = prefs.targets[0];
   const vault = new Vault(() => ''); vault.session.set(binding(dest), creds);
-  const entered = Promise.withResolvers<void>(), queued = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  function gate() {
+    let resolve!: () => void;
+    const promise = new Promise<void>(ready => { resolve = ready; });
+    return { promise, resolve };
+  }
+  const entered = gate(), queued = gate(), release = gate();
   const live = new Transfers(store, vault, () => {
     if ([...live.rows.values()].some(r => r.state === 'waiting' && r.key === 'two')) queued.resolve();
   }, () => ({ ...mockStorage([]), async upload(path) {

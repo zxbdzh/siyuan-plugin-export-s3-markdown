@@ -294,9 +294,14 @@ export function createStorage(t: Target, c: Credentials): Storage {
       if (parts.has(number)) continue;
       const start = (number - 1) * partSize;
       const length = partLength(number);
-      const result = await write('上传分片', () => client.send(new UploadPartCommand({
+      // 单片失败没有合并对象；允许在 ListParts 核对后覆盖尚未确认的这片，不新建会话。
+      const result = await client.send(new UploadPartCommand({
         Bucket, Key, UploadId, PartNumber: number, Body: file.slice(start, start + length), ContentLength: length,
-      }), { abortSignal: signal }));
+      }), { abortSignal: signal }).catch((error: unknown) => {
+        checkSignal(signal);
+        if (errorCode(error) === 'NoSuchUpload') throw uncertain('分片会话已过期或已合并，请先核对对象。');
+        throw new Error('上传分片失败：' + reason(error));
+      });
       if (!result.ETag || !etagValue(result.ETag)) throw uncertain('未收到分片 ETag，不能合并；请检查 CORS 是否暴露 ETag，再核对分片。');
       parts.set(number, result.ETag);
       await save();

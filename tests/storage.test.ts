@@ -184,6 +184,23 @@ function multipartFile() {
   return new Blob([chunk, chunk, 'tail'], { type: 'application/pdf' });
 }
 
+test('发送分片中暂停或断线，保留已知会话而不是判定成品结果未知', async t => {
+  const controller = new AbortController();
+  const requests = simulate(t, ({ name }) => {
+    if (name === 'CreateMultipartUploadCommand') return { UploadId: uploadId };
+    if (name === 'ListPartsCommand') return { Parts: [] };
+    if (!controller.signal.aborted) controller.abort();
+    throw failure('NetworkError');
+  });
+  const storage = createStorage(target, credentials);
+  t.after(() => storage.close());
+  const file = multipartFile();
+  let resume: Checkpoint | undefined;
+  await assert.rejects(storage.upload(key, file, options({ signal: controller.signal, async checkpoint(value) { resume = value; } })), { name: 'AbortError' });
+  assert.equal(resume?.uploadId, uploadId);
+  await assert.rejects(storage.upload(key, file, options({ resume })), { name: 'Error', message: /上传分片失败/ });
+  assert.deepEqual(requests.map(r => r.name), ['CreateMultipartUploadCommand', 'UploadPartCommand', 'ListPartsCommand', 'UploadPartCommand']);
+});
 test('分片保存后暂停，换客户端分页核对再恢复，只重传没有可验证凭据的片', async (t) => {
   const requests = simulate(t, ({ name, input }) => {
     if (name === 'CreateMultipartUploadCommand') return { UploadId: uploadId };

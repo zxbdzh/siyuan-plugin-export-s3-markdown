@@ -39,7 +39,12 @@ function simulate(t: TestContext, handle: (request: Request) => unknown) {
 }
 
 test('十个预设的请求地址/桶规则及可见的高级能力', async (t) => {
-  const requests = simulate(t, () => ({}));
+  const requests = simulate(t, ({ name, input }) => {
+    if (name === 'ListObjectsV2Command') return { Contents: [{ Key: key, Size: 2 }] };
+    if (name === 'GetObjectCommand') return { Body: { async transformToByteArray() { return Uint8Array.of(111, 107); } } };
+    if (name === 'PutObjectCommand') assert.equal(input.ContentLength, 2);
+    return { ETag: 'same' };
+  });
   const examples: Record<string, string> = {
     generic: target.endpoint, minio: 'http://127.0.0.1:9000', ceph: 'https://rgw.example.test/s3',
     r2: 'https://example-account.r2.cloudflarestorage.com',
@@ -53,15 +58,26 @@ test('十个预设的请求地址/桶规则及可见的高级能力', async (t) 
     const endpoint = new URL(config.endpoint);
     assert.equal(url.host, preset.pathStyle ? endpoint.host : `${config.bucket}.${endpoint.host}`);
     assert.ok(url.pathname.endsWith(preset.pathStyle ? `/${config.bucket}/test.txt` : '/test.txt'));
-    const storage = createStorage(config, credentials);
+    const custom = { ...config, publicBase: 'https://cdn.example.test/blog/' };
+    assert.equal(accessUrl(custom, 'test.txt'), 'https://cdn.example.test/blog/test.txt');
+    const storage = createStorage(custom, credentials);
+    const start = requests.length;
     assert.match(await storage.check(), /只读检查通过/);
-    assert.equal(requests[requests.length - 1]?.input.Bucket, config.bucket);
     const signed = new URL(await storage.share('test.txt', 60));
     assert.equal(signed.host, url.host);
     assert.equal(signed.pathname, url.pathname);
+    assert.deepEqual(requests.slice(start).map(r => r.name), ['HeadBucketCommand']);
+    await storage.upload(key, new Blob(['ok']), options());
+    assert.ok(await storage.exists(key, 'same'));
+    assert.equal(await (await storage.download(key)).file.text(), 'ok');
+    assert.deepEqual((await storage.list(config.prefix)).items, [{ key, size: 2 }]);
+    const batch = requests.slice(start);
+    assert.deepEqual(batch.map(r => r.name), ['HeadBucketCommand', 'PutObjectCommand', 'HeadObjectCommand', 'GetObjectCommand', 'ListObjectsV2Command']);
+    assert.ok(batch.every(r => r.input.Bucket === config.bucket));
+    assert.ok(batch.slice(1, 4).every(r => r.input.Key === key));
+    assert.equal(batch[4].input.Prefix, config.prefix);
     storage.close();
   }
-  assert.ok(requests.every(({ name }) => name === 'HeadBucketCommand'));
   assert.deepEqual(presets.filter((p) => p.options.includes('encryption')).map((p) => p.id), ['aws', 'minio', 'b2']);
   assert.deepEqual(presets.filter((p) => p.options.includes('storageClass')).map((p) => p.id), ['aws', 'r2', 'minio']);
   assert.throws(() => validateTarget({ ...target, provider: 'r2', encryption: 'AES256' }), /不支持.*加密/);
@@ -84,6 +100,19 @@ test('长期访问地址独立于上传，不会重复拼路径、泄露凭据�
   ]) assert.throws(() => validateTarget({ ...target, ...overrides }), safe);
   assert.throws(() => accessUrl(target, 'docs/../other'), /点段/);
   assert.throws(() => accessUrl(target, '😀'.repeat(257)), /1024 字节/);
+});
+
+test('没有列桶和检查权限，也能单独提交用户确认的对象', async t => {
+  const requests = simulate(t, ({ name }) => {
+    if (name !== 'PutObjectCommand') throw failure('AccessDenied', 403);
+    return { ETag: 'accepted' };
+  });
+  const storage = createStorage(target, credentials);
+  t.after(() => storage.close());
+  await assert.rejects(storage.check(), /上传.*未验证/);
+  await assert.rejects(storage.list(target.prefix), /未获授权/);
+  assert.equal((await storage.upload(key, new Blob(['file']), options())).etag, 'accepted');
+  assert.deepEqual(requests.map(r => r.name), ['HeadBucketCommand', 'ListObjectsV2Command', 'PutObjectCommand']);
 });
 
 test('连接只读、存在要求相同 ETag、下载失败不返回假文件、分享使用上传地址', async (t) => {

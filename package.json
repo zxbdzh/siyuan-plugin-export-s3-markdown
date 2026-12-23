@@ -1,44 +1,41 @@
 {
-  "name": "plugin-sample-vite-svelte",
-  "version": "0.4.1",
+  "name": "siyuan-plugin-export-s3-markdown",
+  "version": "1.2.0",
+  "private": true,
   "type": "module",
-  "description": "This is a sample plugin based on vite and svelte for Siyuan (https://b3log.org/siyuan)",
-  "repository": "",
-  "homepage": "",
-  "author": "frostime",
+  "description": "Export SiYuan documents and manage their S3 resources",
+  "repository": "github:zxbdzh/siyuan-plugin-export-s3-markdown",
+  "author": "zxb",
   "license": "MIT",
+  "packageManager": "pnpm@12.18.0",
   "scripts": {
-    "dev": "cross-env NODE_ENV=development VITE_SOURCEMAP=inline vite build --watch",
-    "build": "cross-env NODE_ENV=production vite build",
+    "dev": "vite build --mode development --watch",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "node --test --test-concurrency=1 tests/*.test.ts",
+    "build": "vite build && node scripts/package.mjs",
     "make-link": "node --no-warnings ./scripts/make_dev_link.js",
     "make-link-win": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/elevate.ps1 -scriptPath ./scripts/make_dev_link.js",
     "update-version": "node --no-warnings ./scripts/update_version.js",
-    "make-install": "vite build && node --no-warnings ./scripts/make_install.js"
+    "make-install": "pnpm build && node --no-warnings ./scripts/make_install.js"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^3.1.0",
-    "@tsconfig/svelte": "^4.0.1",
-    "@types/jszip": "^3.4.1",
-    "@types/node": "^20.3.0",
-    "cross-env": "^7.0.3",
-    "fast-glob": "^3.2.12",
-    "glob": "^10.0.0",
-    "js-yaml": "^4.1.0",
-    "minimist": "^1.2.8",
-    "rollup-plugin-livereload": "^2.0.5",
+    "@types/node": "^24.0.0",
     "sass": "^1.63.3",
-    "siyuan": "1.1.2",
+    "siyuan": "1.2.9",
     "svelte": "^4.2.20",
-    "ts-node": "^10.9.1",
-    "typescript": "^5.1.3",
-    "vite": "^5.2.9",
-    "vite-plugin-static-copy": "^1.0.2",
-    "vite-plugin-zip-pack": "^1.0.5"
+    "svelte-check": "^4.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^5.4.0"
   },
   "dependencies": {
+    "@aws-crypto/sha256-js": "^5.2.0",
     "@aws-sdk/client-s3": "^3.884.0",
-    "axios": "^1.11.0",
+    "@aws-sdk/s3-request-presigner": "^3.884.0",
+    "dompurify": "^3.2.6",
     "jszip": "^3.10.1",
-    "uuid": "^13.0.0"
+    "micromark": "^4.0.2",
+    "micromark-extension-gfm": "^3.0.0",
+    "micromark-util-decode-string": "^2.0.1"
   }
 }

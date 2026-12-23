@@ -2,7 +2,7 @@
   "name": "siyuan-plugin-export-s3-markdown",
   "author": "zxb",
   "url": "https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown",
-  "version": "1.0.3",
+  "version": "1.2.0",
   "minAppVersion": "3.2.1",
   "backends": [
     "windows",
@@ -21,19 +21,16 @@
     "desktop-window"
   ],
   "displayName": {
-    "en_US": "Upload to S3 and export as Markdown",
-    "zh_CN": "上传s3并导出markdown"
+    "en_US": "S3 Export & Assets",
+    "zh_CN": "S3 导出与资源管理"
   },
   "description": {
-    "en_US": "Upload to S3 and export as Markdown",
-    "zh_CN": "一键导出当前文章，并自动上传对象存储（支持直接导出到剪切板）"
+    "en_US": "Export Markdown, HTML or ZIP, choose attachments and manage S3 resources without changing your notes.",
+    "zh_CN": "导出 Markdown、HTML 或 ZIP，选传图片与附件，管理 S3 资源，不改原笔记。"
   },
   "readme": {
     "en_US": "README.md",
     "zh_CN": "README_zh_CN.md"
   },
-  "funding": {
-    "custom": [""]
-  },
-  "keywords": ["s3", "minio", "导出"]
+  "keywords": ["S3", "Markdown", "导出", "资源管理", "图床", "附件", "MinIO", "OSS", "COS", "R2", "PicList"]
 }

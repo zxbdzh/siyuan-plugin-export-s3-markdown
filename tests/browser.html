@@ -25,6 +25,20 @@ window.module = {};
 const params = new URLSearchParams(location.search);
 const id = '20261223144500-abcdefg', book = 'fixture';
 const original = '![封面](assets/封面.png) [手册](<assets/使用 手册(1).pdf#page=2>)\n\n`![示例](assets/code.png)`';
+// 1×1 PNG 与含两页文字的 PDF。保留显式换行，避免换行符转换使 PDF 的 xref 偏移失效。
+const cover = new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), c => c.charCodeAt(0))], {type: 'image/png'});
+const manual = new Blob([
+  "%PDF-1.4\n",
+  "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+  "2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+  "3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>\nendobj\n",
+  "4 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n",
+  "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+  "6 0 obj\n<< /Length 40 >>\nstream\nBT /F1 15 Tf 20 100 Td (Manual 1) Tj ET\nendstream\nendobj\n",
+  "7 0 obj\n<< /Length 40 >>\nstream\nBT /F1 15 Tf 20 100 Td (Manual 2) Tj ET\nendstream\nendobj\n",
+  "xref\n0 8\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000184 00000 n \n0000000247 00000 n \n0000000310 00000 n \n0000000380 00000 n \n0000000469 00000 n \n",
+  "trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n558\n%%EOF\n",
+], {type: 'application/pdf'});
 const protyle = { block: { rootID: id }, notebookId: book, element: document.body };
 const data = new Map([
   ['s3-config.json', {bucket:'photos', endpoint:'https://store.example.test', customDomain:'https://cdn.example.test/blog', mdPrefix:'文章开头', mdSuffix:'文章结尾', accessKey:'OLD-FIXTURE'}],
@@ -63,9 +77,9 @@ window.fetch = async (url, init) => {
   }
   if (String(url).startsWith('/assets/')) qa.reads.push(decodeURIComponent(url));
   else qa.outbound.push(new URL(url.url || url).host);
-  if (String(url).startsWith('/assets/')) return new Response(decodeURIComponent(url),{headers:{'Content-Type':url.endsWith('.png')?'image/png':'application/pdf'}});
+  if (String(url).startsWith('/assets/')) return new Response(url.endsWith('.png') ? cover : manual);
   if (String(url)==='https://pictures.example.test/upload') {
-    const f = init.body.get('image'); qa.pic.push([f.name,f.type,await f.text()]);
+    qa.pic.push(init.body.get('image'));
     if (qa.loseReply) throw new TypeError('Simulated network error');
     return Response.json({success:!qa.fail, result:['https://img.example.test/cover.png']});
   }
@@ -73,11 +87,11 @@ window.fetch = async (url, init) => {
   if (new URL(req.url).host === 'store.example.test') {
     if (req.method === 'PUT') {
       if (qa.fail) return new Response(null,{status:403});
-      qa.puts.push({path:new URL(req.url).pathname, text:await req.text()});
+      qa.puts.push({path:new URL(req.url).pathname, file:await req.blob()});
       if (qa.loseReply) throw new TypeError('Simulated network error');
     } else if(req.method === 'GET') {
       const item = qa.puts.find(p => p.path === new URL(req.url).pathname);
-      return item ? new Response(item.text,{headers:{ETag:'"test-object"'}}) : new Response(null,{status:404});
+      return item ? new Response(item.file,{headers:{ETag:'"test-object"'}}) : new Response(null,{status:404});
     } else if(req.method !== 'HEAD') throw Error('Unexpected method');
     return new Response(null,{headers:{ETag:'"test-object"'}});
   }
@@ -169,6 +183,12 @@ qa.boot = async () => {
 // ?smoke 仅操作本页的生产组件。按界面状态等待，超时给出停在哪一步。
 qa.smoke = async () => {
   const assert = (ok, step) => { if (!ok) throw Error(step); };
+  const checkFile = async (actual, fixture) => {
+    assert(actual.type === fixture.type && actual.size === fixture.size, '附件类型或大小错误');
+    const expected = new Uint8Array(await fixture.arrayBuffer());
+    const bytes = new Uint8Array(await actual.arrayBuffer());
+    assert(bytes.every((byte, i) => byte === expected[i]), '附件内容变化');
+  };
   const wait = async (selector) => {
     const end = performance.now() + 4000;
     while (!$(selector)) {
@@ -212,7 +232,9 @@ qa.smoke = async () => {
     $('dialog .s3x-btn').click();
     await accept();
     await wait('body:not(:has(dialog))');
-    assert(qa.puts.length === 2 && qa.puts[0].text === '/assets/封面.png' && qa.puts[1].text === '/assets/使用 手册(1).pdf', '上传内容或次数错误');
+    assert(qa.puts.length === 2, 'S3 上传次数错误');
+    await checkFile(qa.puts[0].file, cover);
+    await checkFile(qa.puts[1].file, manual);
     const [image, pdf] = qa.puts.map(p => 'https://cdn.example.test/blog' + p.path.slice('/photos'.length));
     const expected = original.replace('assets/封面.png', image).replace('assets/使用 手册(1).pdf', pdf);
     assert(qa.copies.at(-1) === '文章开头\n\n' + expected + '\n\n文章结尾', '复制结果不一致');
@@ -241,7 +263,8 @@ qa.smoke = async () => {
       close();
     } else await wait('body:not(:has(dialog))');
   }
-  assert(qa.pic.length === 2 && qa.pic.every(([name,type,body]) => name === '封面.png' && type === 'image/png' && body === '/assets/封面.png'), '图床收件不符');
+  assert(qa.pic.length === 2 && qa.pic.every(f => f.name === '封面.png'), '图床收件不符');
+  for (const image of qa.pic) await checkFile(image, cover);
   assert(qa.copies.length === 3 && qa.copies[2] === '文章开头\n\n' + original.replace('assets/封面.png','https://img.example.test/cover.png') + '\n\n文章结尾', '图床链接或未选引用错误');
   // 取消外部排版后切回本地 HTML，不得沿用上一次的外发意图。
   const requests = qa.outbound.length;

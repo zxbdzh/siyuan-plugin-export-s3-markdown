@@ -44,6 +44,7 @@ export interface Checkpoint {
   fingerprint: string;
   partSize: number;
   parts: { number: number; etag: string }[];
+  completing?: boolean;
 }
 
 export interface UploadOptions {

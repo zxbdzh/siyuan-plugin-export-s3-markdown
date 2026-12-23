@@ -71,7 +71,7 @@ export async function product(groups: Group[], format: Format, scheme: Scheme, b
       const docs = rewritten({ docs: group.docs, assets: group.assets.filter(a => !files.has(a.path)) });
       return { docs, files };
     });
-    return { name: name + '.zip', file: await archive(bundles) };
+    return { name: name + '.zip', file: await archive(bundles, cloud) };
   }
   const docs = groups.flatMap(rewritten);
   if (docs.length !== 1) throw new Error('多篇文档请选择 ZIP / Select ZIP for multiple documents.');

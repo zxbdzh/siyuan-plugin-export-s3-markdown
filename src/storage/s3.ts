@@ -280,9 +280,10 @@ export function createStorage(t: Target, c: Credentials): Storage {
       if (!result.UploadId?.trim() || controls.test(result.UploadId)) throw uncertain(`存储端未返回有效的分片会话。${abortHint}`);
       UploadId = result.UploadId;
     }
-    const save = async () => {
+    const save = async (completing = false) => {
       try {
-        await options.checkpoint({ uploadId: UploadId, key: Key, size, fingerprint, partSize, parts: [...parts].map(([number, etag]) => ({ number, etag })) });
+        await options.checkpoint({ uploadId: UploadId, key: Key, size, fingerprint, partSize,
+          parts: [...parts].map(([number, etag]) => ({ number, etag })), ...(completing ? { completing } : {}) });
       } catch {
         throw uncertain(`无法保存分片恢复记录，已停止上传。${abortHint}`);
       }
@@ -309,6 +310,9 @@ export function createStorage(t: Target, c: Credentials): Storage {
       sent += length;
       progress(sent);
     }
+    beforeRequest();
+    // 合并可能已在服务端生效。先持久化意图，断电后不能把它当普通暂停继续。
+    await save(true);
     beforeRequest();
     const result = await write('合并分片', () => client.send(new CompleteMultipartUploadCommand({
       Bucket, Key, UploadId, MultipartUpload: {

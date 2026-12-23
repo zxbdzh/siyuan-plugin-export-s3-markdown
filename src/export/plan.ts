@@ -68,7 +68,7 @@ export async function fetchImage(a: Asset) {
 }
 
 // 每次只接受已确认的一个目标；已成功项保留在本次副本中，重试时不再提交。
-export async function uploadGroup(group: Group, transfers: Transfers, check: () => void) {
+export async function uploadGroup(group: Group, transfers: Transfers, check: () => void, confirmPicRetry?: (name: string) => Promise<void>) {
   const selected = group.assets.filter(a => a.selected && !a.url);
   if (!selected.length) return;
   const target = group.target;
@@ -83,7 +83,7 @@ export async function uploadGroup(group: Group, transfers: Transfers, check: () 
     check();
     try {
       const source = group.docs.filter(d => references(d.markdown).some(r => r.path === a.path)).map(d => d.id).join(', ');
-      a.url = await transfers.send(target, { source, file: a.file!, name: a.name, key: a.key, check });
+      a.url = await transfers.send(target, { source, file: a.file!, name: a.name, key: a.key, check, confirmPicRetry });
       a.error = undefined;
     } catch (e) {
       a.error = message(e);

@@ -12,7 +12,7 @@ export async function picList(target: Target, file: Blob, name: string, apiKey: 
   unknown.name = 'UncertainUpload';
   const response = await fetch(url, { method: 'POST', body: form, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal })
     .catch(() => { throw unknown; });
-  if (response.status >= 500) throw unknown;
+  if (response.status === 408 || response.status === 499 || response.status >= 500) throw unknown;
   if (!response.ok) throw new Error('PicList 拒绝上传，请检查地址、授权及表单字段。');
   const data = await response.json().catch(() => { throw unknown; });
   if (data?.success === false) throw new Error('PicList 上传失败。');

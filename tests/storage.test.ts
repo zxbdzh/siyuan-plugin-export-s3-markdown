@@ -340,6 +340,7 @@ test('合并响应不确定时保留最后一份检查点，不自动重试写�
   await assert.rejects(storage.upload(key, file, options({ async checkpoint(value) { last = value; } })),
     (error: Error) => safe(error) && error.name === 'UncertainUpload' && /合并分片结果未确认/.test(error.message));
   assert.equal(last?.parts.length, 3);
+  assert.equal(last?.completing, true);
   assert.deepEqual(requests.map(({ name }) => name), ['CreateMultipartUploadCommand', 'UploadPartCommand',
     'UploadPartCommand', 'UploadPartCommand', 'CompleteMultipartUploadCommand']);
 });

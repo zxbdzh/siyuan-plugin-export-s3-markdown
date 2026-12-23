@@ -10,6 +10,7 @@ import { product } from '../src/export/deliver.ts';
 import { Transfers } from '../src/storage/transfers.ts';
 import type { Storage } from '../src/storage/types.ts';
 import { picList } from '../src/storage/piclist.ts';
+import { S3Client } from '@aws-sdk/client-s3';
 
 function memory() {
   const values = new Map<string, object>();
@@ -278,6 +279,9 @@ test('丢失回执后重开清单仍阻止重发，核对成功后新旧清单�
   assert.notEqual(fresh.assets[0].key, key);
   await assert.rejects(uploadGroup(fresh, restarted, () => {}));
   assert.match(fresh.assets[0].error!, /核对云端文件/);
+  const changed = { ...dest, cacheControl: 'max-age=60', publicBase: 'https://new.example.test' };
+  await assert.rejects(restarted.send(changed, { key: 'new.png', source: 'doc', name: 'x.png', file: new Blob(['assets/x.png']) }), /核对云端文件/);
+  assert.throws(() => restarted.get(id, changed), /目标已变化/);
   assert.equal(restarted.rows.size, 1);
   assert.equal(attempts, 1);
   remote = 'assets/x.png';
@@ -289,6 +293,32 @@ test('丢失回执后重开清单仍阻止重发，核对成功后新旧清单�
   await uploadGroup(fresh, restarted, () => {});
   assert.equal(fresh.assets[0].url, g.assets[0].url);
   assert.equal(attempts, 1);
+});
+
+test('合并请求发出后停用插件，重启时先核对对象而非新建分片会话', async t => {
+  const store = memory(); store.values.set('s3-config.json', old);
+  const { prefs } = await loadSettings(store);
+  const dest = prefs.targets[0];
+  const vault = new Vault(() => ''); vault.session.set(binding(dest), creds);
+  const live = new Transfers(store, vault, () => {});
+  const calls: string[] = [];
+  t.mock.method(S3Client.prototype, 'send', async (cmd: object) => {
+    const op = cmd.constructor.name;
+    calls.push(op);
+    if (op === 'CreateMultipartUploadCommand') return { UploadId: 'upload-id' };
+    if (op === 'UploadPartCommand') return { ETag: 'part' };
+    assert.equal(op, 'CompleteMultipartUploadCommand');
+    live.stop();
+    throw new Error('response lost');
+  });
+  const item = { key: 'one', name: 'video.mp4', source: 'doc', file: new Blob([new Uint8Array(16 * 1024 ** 2)]) };
+  await assert.rejects(live.send(dest, item), /合并分片结果未确认/);
+  const restored = new Transfers(store, vault, () => {});
+  await restored.restore();
+  assert.equal([...restored.rows.values()][0].state, 'unknown');
+  vault.session.set(binding(dest), creds);
+  await assert.rejects(restored.send(dest, { ...item, key: 'two' }), /核对云端文件/);
+  assert.deepEqual(calls, ['CreateMultipartUploadCommand', 'UploadPartCommand', 'UploadPartCommand', 'CompleteMultipartUploadCommand']);
 });
 
 test('排队文件先落盘，重启后手动重选；同大小错误文件不发送也不改变原指纹', { timeout: 4000 }, async () => {
@@ -382,7 +412,10 @@ test('跨笔记本的同一附件按各自目标改链，本地随包不会默�
   assert.equal(first.file('乙.md'), null);
   assert.equal(first.file('assets/private.pdf'), null);
   groups[0].assets[1].cloudPack = true;
-  assert.ok((await build([groups[0]], true)).file('assets/private.pdf'));
+  const bundled = await build([groups[0]], true);
+  assert.ok(bundled.file('assets/private.pdf'));
+  // 重开清单后上云包的时间戳不能改变内容指纹，目录项也不例外。
+  for (const entry of Object.values(bundled.files)) assert.equal(entry.date.toISOString(), '1980-01-01T00:00:00.000Z');
 });
 
 test('排队后目标改变，不提交已过期的外发清单', async () => {
@@ -406,9 +439,26 @@ test('PicList 返回结果未知时不重发清单、不留下无法操作的 S3
   t.mock.method(globalThis, 'fetch', async () => { sends++; throw new Error('timeout'); });
   const [g] = await prepare([{ ...source, markdown: '![X](assets/a.png)' }], newScheme(), prefs,
     async () => new Blob(['x'], { type: 'image/png' }));
-  const transfers = new Transfers(memory(), new Vault(() => ''), () => {});
+  const store = memory();
+  const transfers = new Transfers(store, new Vault(() => ''), () => {});
   await assert.rejects(uploadGroup(g, transfers, () => {}));
   await assert.rejects(uploadGroup(g, transfers, () => {}), /结果未知/);
+  const reopened = new Transfers(store, new Vault(() => ''), () => {});
+  await reopened.restore();
+  const [fresh] = await prepare([{ ...source, markdown: '![Y](assets/b.png)' }], newScheme(), prefs,
+    async () => new Blob(['x'], { type: 'image/png' }));
+  await assert.rejects(uploadGroup(fresh, reopened, () => {}));
+  assert.match(fresh.assets[0].error!, /核对图床/);
+  assert.equal(reopened.rows.size, 0);
+  assert.doesNotMatch(JSON.stringify([...store.values]), /image\.test|assets\/|a\.png/);
   assert.equal(sends, 1);
   assert.equal(transfers.rows.size, 0);
+  await assert.rejects(uploadGroup(fresh, reopened, () => {}, async () => { throw new Error('取消'); }));
+  assert.equal(sends, 1);
+  let valid = true;
+  await assert.rejects(uploadGroup(fresh, reopened, () => { if (!valid) throw Error('已关闭'); }, async () => { valid = false; }));
+  await assert.rejects(uploadGroup(fresh, reopened, () => {}));
+  assert.equal(sends, 1);
+  await assert.rejects(uploadGroup(fresh, reopened, () => {}, async name => { assert.equal(name, 'b.png'); }));
+  assert.equal(sends, 2);
 });

@@ -56,6 +56,7 @@ window.fetch = async (url, init) => {
   if (String(url).startsWith('/assets/')) return new Response(decodeURIComponent(url),{headers:{'Content-Type':url.endsWith('.png')?'image/png':'application/pdf'}});
   if (String(url)==='https://pictures.example.test/upload') {
     const f = init.body.get('image'); qa.pic.push([f.name,f.type,await f.text()]);
+    if (qa.loseReply) throw new TypeError('Simulated network error');
     return Response.json({success:!qa.fail, result:['https://img.example.test/cover.png']});
   }
   const req = new Request(url,init);

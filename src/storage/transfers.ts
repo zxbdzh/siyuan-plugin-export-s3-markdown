@@ -1,7 +1,7 @@
 import { Sha256 } from '@aws-crypto/sha256-js';
 import { accessUrl, createStorage } from './s3.ts';
 import { picList } from './piclist.ts';
-import { uid, validate, type DataStore, type Vault } from '../config.ts';
+import { cleanBase, uid, validate, type DataStore, type Vault } from '../config.ts';
 import { safeName } from '../export/archive.ts';
 import type { Checkpoint, Storage, Target } from './types.ts';
 import type { Transfer } from '../ui/types.ts';
@@ -18,6 +18,7 @@ export interface Item {
   file: Blob;
   key: string;
   check?: () => void;
+  confirmPicRetry?: (name: string) => Promise<void>;
 }
 export interface Journal extends DataStore { list(): Promise<string[]> }
 
@@ -69,8 +70,8 @@ export class Transfers {
       if (this.controllers.has(id) || !row || row.id !== id) continue;
       if (!row.state) { this.rows.delete(id); continue; }
       if (row.state === 'uploading') {
-        // 中断的单次 PUT 可能已经提交。仅分片可先 ListParts 再继续。
-        row.state = row.checkpoint ? 'paused' : 'unknown';
+        // 单次 PUT 和合并请求可能已经提交；只有尚未合并的分片才允许直接恢复。
+        row.state = row.checkpoint && !row.checkpoint.completing ? 'paused' : 'unknown';
       }
       if (row.state === 'waiting') row.state = 'paused';
       if (row.state !== 'done') row.needsFile = true;
@@ -152,8 +153,12 @@ export class Transfers {
 
   private checkUnknown(row: Row) {
     for (const old of this.rows.values()) {
-      if (old.state === 'unknown' && old.scope === row.scope && old.fingerprint === row.fingerprint && old.size === row.size) {
-        throw new Error('同一内容上传结果未知，请先在资源与任务中核对云端文件。 / Verify the pending upload first.');
+      if (old.state !== 'unknown' || old.fingerprint !== row.fingerprint || old.size !== row.size) continue;
+      // 未知回执按实际桶拦截，改缓存或访问域名不能解锁；复用和续传仍严格比较完整 scope。
+      const [, , endpoint, , bucket] = JSON.parse(old.scope);
+      const [, , nextEndpoint, , nextBucket] = JSON.parse(row.scope);
+      if (bucket === nextBucket && cleanBase(endpoint) === cleanBase(nextEndpoint)) {
+        throw new Error('同一内容上传结果未知，请先在资源与任务中按原目标核对云端文件。 / Verify the pending upload with its original settings first.');
       }
     }
   }
@@ -163,10 +168,10 @@ export class Transfers {
     item.check?.();
     if (this.stopped) throw new Error('已暂停');
     const pic = t.provider === 'piclist';
-    const hash = pic ? '' : await fingerprint(item.file);
+    const hash = await fingerprint(item.file);
     item.check?.();
     // 同一清单内点重试必须接回原任务，尤其不能绕过结果未知或分片校验。
-    if (!resumeId && t.provider !== 'piclist') {
+    if (!resumeId && !pic) {
       const existing = [...this.rows.values()].find(r => r.scope === scope(t) && r.key === item.key);
       if (existing?.state === 'done') return { result: this.reuseCompleted(t, existing, item, hash) };
       if (existing?.state === 'unknown') this.checkUnknown(existing);
@@ -193,7 +198,7 @@ export class Transfers {
       try { await this.save(row); }
       catch (e) { this.controllers.delete(row.id); throw e; }
     }
-    const run = this.tail.then(() => this.transfer(t, item.file, row, control.signal, waiting || !!resumeId, item.check))
+    const run = this.tail.then(() => this.transfer(t, item, row, control.signal, waiting || !!resumeId))
       .finally(() => { this.controllers.delete(row.id); this.notify(); });
     this.tail = run.then(() => {}, () => {});
     return { result: run };
@@ -210,7 +215,34 @@ export class Transfers {
     }
     throw new Error('无法确认该路径的原文件，请重新生成清单。 / Reopen the export to use a new key.');
   }
-  private async transfer(t: Target, file: Blob, row: Row, signal: AbortSignal, recorded: boolean, check?: () => void) {
+  private async sendPic(t: Target, item: Item, hash: string, secret: string, signal: AbortSignal) {
+    // PicList 不提供对象核对接口。只保留按服务和内容区分的标记，不写地址、密钥或 S3 任务。
+    const id = await fingerprint(new Blob([cleanBase(t.endpoint), '\n', hash]));
+    const key = 'pic-' + id + '.json';
+    const last = await this.journal.read(key) as { pending: boolean } | undefined;
+    item.check?.();
+    if (last?.pending) {
+      if (!item.confirmPicRetry) throw new Error('PicList 上次上传结果未知，请先核对图床。');
+      await item.confirmPicRetry(item.name);
+    }
+    if (!last?.pending) await this.journal.write(key, { pending: true });
+    // 重传前取消、清单失效或服务拒绝，都不能抹掉上次尚未核实的请求。
+    let pending = !!last?.pending;
+    try {
+      item.check?.();
+      if (signal.aborted) throw new Error('已暂停');
+      const url = await picList(t, item.file, item.name, secret, signal);
+      pending = false;
+      return url;
+    } catch (error) {
+      pending ||= error instanceof Error && error.name === 'UncertainUpload';
+      throw error;
+    } finally {
+      if (!pending) await this.journal.write(key, { pending: false });
+    }
+  }
+  private async transfer(t: Target, item: Item, row: Row, signal: AbortSignal, recorded: boolean) {
+    const { file, check } = item;
     let client: Storage | undefined;
     let submitted = false;
     const pic = t.provider === 'piclist';
@@ -240,11 +272,7 @@ export class Transfers {
       if (signal.aborted) throw new Error('已暂停');
       // 排队、计算指纹及写恢复记录都可能耗时；真正发送前必须再核对清单。
       check?.();
-      if (!client) {
-        const url = await picList(t, file, row.name, creds.secretAccessKey, signal);
-        this.rows.delete(row.id);
-        return url;
-      }
+      if (!client) return await this.sendPic(t, item, hash, creds.secretAccessKey, signal);
       const url = accessUrl(t, row.key);
       const result = await client.upload(row.key, file, {
         signal, check, fingerprint: hash, resume: row.checkpoint,

@@ -94,7 +94,9 @@
       t('按同内容复用，不能复用时写入：', 'Reuse matching content or write to:'),
       ...items.map(a => a.name + ' · ' + size(a.file!) + ' → ' + a.key)].join('\n'));
     attempted = true;
-    await uploadGroup(g, transfers, check);
+    await uploadGroup(g, transfers, check, name => approve(t('已核对图床，仍要重传？', 'Checked the image host? Upload again?'),
+      name + '\n' + t('PicList 上次未返回结果。请先核对图床；确认会再次发送这张图片，可能产生副本。',
+        'PicList did not confirm the last upload. Check the host first. Confirming may create a duplicate.')));
   }
   async function run(clipboard: boolean) {
     if (busy) return;

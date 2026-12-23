@@ -287,6 +287,30 @@
   margin: 0 0 4px;
 }
 
+.s3x-host {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding: 20px 24px;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.s3x-host > .s3x { margin: 0 auto; }
+.s3x-host > .s3x-manager { max-width: 1120px; }
+.s3x-form { min-width: 0; border: 0; margin: 0; padding: 0; }
+.s3x-spaced { margin-top: 12px; }
+.s3x-asset { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 8px 0; }
+.s3x-asset > :first-child { min-width: 0; }
+.s3x-asset > .s3x-actions { flex-shrink: 0; }
+.s3x-ctl.s3x-actions .s3x-select { flex: 1 1 156px; min-width: 0; }
+.s3x input[type=file] { max-width: 100%; }
+.s3x-confirm { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 16px; max-height: 55vh; overflow: auto; }
+.s3x-top { position: sticky; top: -20px; background: var(--b3-theme-background, #fff); z-index: 1; padding: 6px 0; }
+.s3x-adv { margin-top: 8px; }
+@container (max-width: 540px) {
+  .s3x-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .s3x-asset { flex-direction: column; align-items: start; }
+}
 @media (max-width: 640px) {
   .s3x-field {
     grid-template-columns: minmax(0, 1fr);

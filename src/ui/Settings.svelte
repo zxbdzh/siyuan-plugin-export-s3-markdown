@@ -21,6 +21,7 @@
   let savedNote = "";
   let checkResult: Record<string, { text: string; failed: boolean }> = {};
   let legacyError = "";
+  let legacy = actions.legacy;
 
   function clone<T>(value: T): T {
     return JSON.parse(JSON.stringify(value));
@@ -71,12 +72,16 @@
   }
 
   function applyPreset(target: Target, provider: string) {
+    const before = actions.presets.find(item => item.id === target.provider);
     target.provider = provider;
-    const preset = actions.presets.find((item) => item.id === provider);
+    const preset = actions.presets.find(item => item.id === provider);
     if (preset) {
-      // 预设只是起点，用户已填的地址和桶不覆盖。
-      if (!target.endpoint) target.endpoint = preset.endpoint;
-      if (!target.region) target.region = preset.region;
+      // 只跟随预设替换未自定义的字段。切换服务时不带上旧授权。
+      if (!target.endpoint || target.endpoint === before?.endpoint) target.endpoint = preset.endpoint;
+      if (!target.region || target.region === before?.region) target.region = preset.region;
+      delete session[target.id];
+      target.secretName = "";
+      session = { ...session };
       target.pathStyle = preset.pathStyle;
     }
     draft = draft;
@@ -179,7 +184,9 @@
     saveError = "";
     savedNote = "";
     try {
+      if (Object.values(metaError).some(Boolean)) throw new Error(t("请修正元数据格式。", "Fix metadata before saving."));
       await actions.save(clone(draft), filledSession());
+      session = {};
       savedNote = t("已保存。会话内填写的凭据不写入配置。", "Saved. Session credentials are not written to config.");
     } catch (error) {
       saveError = message(error);
@@ -204,6 +211,7 @@
     legacyError = "";
     try {
       await actions.clearLegacy();
+      legacy = false;
     } catch (error) {
       legacyError = message(error);
     }
@@ -229,7 +237,7 @@
   </div>
   {#if saveError}<p class="s3x-err" role="alert">{saveError}</p>{/if}
 
-  {#if actions.legacy}
+  {#if legacy}
     <section class="s3x-section">
       <div class="s3x-warn">
         <p>
@@ -315,12 +323,14 @@
               <option value={provider}>{presetName(provider)}</option>
             {/each}
           </select>
+          <p class="s3x-help">{actions.presets.find(item => item.id === active?.provider)?.hint}</p>
         </div>
       </div>
       <div class="s3x-field">
         <label class="s3x-label" for="s3x-endpoint">{t("上传地址", "Endpoint")}</label>
         <div class="s3x-ctl"><input class="s3x-input" id="s3x-endpoint" bind:value={active.endpoint} /></div>
       </div>
+      {#if !isPicList(active)}
       <div class="s3x-field">
         <label class="s3x-label" for="s3x-region">{t("区域", "Region")}</label>
         <div class="s3x-ctl"><input class="s3x-input" id="s3x-region" bind:value={active.region} /></div>
@@ -369,6 +379,7 @@
           </select>
         </div>
       </div>
+      {/if}
       <div class="s3x-field s3x-field--top">
         <label class="s3x-label" for="s3x-secret">{t("密钥库条目名", "Key store entry")}</label>
         <div class="s3x-ctl">
@@ -427,7 +438,7 @@
             />
           {/if}
           <p class="s3x-help">
-            {t("只用于本次保存和检查，不会写入配置。关闭页面后需要重填。", "Used for this save and check only; never written to config. Refill after closing.")}
+            {t("保存后仅本次插件会话可用，重开思源需重填。", "Kept for this plugin session only. Re-enter after restarting SiYuan.")}
           </p>
         </div>
       </div>
@@ -452,10 +463,12 @@
       </div>
       <details class="s3x-adv">
         <summary>{t("高级选项（默认遵从桶配置）", "Advanced options (default: follow bucket config)")}</summary>
+        {#if isPicList(active)}
         <div class="s3x-field">
           <label class="s3x-label" for="s3x-filefield">{t("表单文件字段", "File field")}</label>
           <div class="s3x-ctl"><input class="s3x-input" id="s3x-filefield" bind:value={active.fileField} /></div>
         </div>
+        {:else}
         <div class="s3x-field">
           <label class="s3x-label" for="s3x-cache">{t("缓存控制", "Cache control")}</label>
           <div class="s3x-ctl"><input class="s3x-input" id="s3x-cache" bind:value={active.cacheControl} /></div>
@@ -485,10 +498,13 @@
             </select>
           </div>
         </div>
+        {#if active.storageClass || actions.presets.find(p => p.id === active?.provider)?.options.includes('storageClass')}
         <div class="s3x-field">
           <label class="s3x-label" for="s3x-storage">{t("存储类型", "Storage class")}</label>
           <div class="s3x-ctl"><input class="s3x-input" id="s3x-storage" bind:value={active.storageClass} /></div>
         </div>
+        {/if}
+        {#if active.encryption || actions.presets.find(p => p.id === active?.provider)?.options.includes('encryption')}
         <div class="s3x-field">
           <label class="s3x-label" for="s3x-encryption">{t("服务端加密", "Server-side encryption")}</label>
           <div class="s3x-ctl">
@@ -509,6 +525,7 @@
             </select>
           </div>
         </div>
+        {/if}
         <div class="s3x-field s3x-field--top">
           <label class="s3x-label" for="s3x-meta">{t("用户元数据", "User metadata")}</label>
           <div class="s3x-ctl">
@@ -524,6 +541,7 @@
             {/if}
           </div>
         </div>
+        {/if}
       </details>
     </section>
   {/if}
@@ -713,4 +731,26 @@
       </div>
     </section>
   {/if}
+  <section class="s3x-section">
+    <h2 class="s3x-h">{t('外部排版', 'External typesetting')} · bm.md</h2>
+    <p class="s3x-help">{t('仅在导出时选择 bm.md 并确认后发送正文。', 'Only sends text after selecting bm.md and confirming.')}</p>
+    <label class="s3x-field">{t('服务地址', 'Service URL')}<input class="s3x-input" bind:value={draft.bm.url} /></label>
+    <label class="s3x-field">{t('平台', 'Platform')}
+      <select class="s3x-select" bind:value={draft.bm.platform}>
+        <option value="html">HTML</option><option value="wechat">{t('微信公众号', 'WeChat')}</option>
+        <option value="zhihu">{t('知乎', 'Zhihu')}</option><option value="juejin">{t('掘金', 'Juejin')}</option>
+      </select>
+    </label>
+    <details class="s3x-adv">
+      <summary>{t('排版选项', 'Formatting options')}</summary>
+      <label class="s3x-field">{t('预先校正', 'Lint first')}<input type="checkbox" bind:checked={draft.bm.enableLint}/></label>
+      <label class="s3x-field">{t('链接转脚注', 'Footnote links')}<input type="checkbox" bind:checked={draft.bm.enableFootnoteLinks}/></label>
+      <label class="s3x-field">{t('新窗口打开', 'Open in new tab')}<input type="checkbox" bind:checked={draft.bm.openLinksInNewWindow}/></label>
+      <label class="s3x-field">{t('脚注标签', 'Footnote label')}<input class="s3x-input" bind:value={draft.bm.footnoteLabel}/></label>
+      <label class="s3x-field">{t('引用标题', 'References')}<input class="s3x-input" bind:value={draft.bm.referenceTitle}/></label>
+      <label class="s3x-field">{t('排版主题', 'Markdown theme')}<input class="s3x-input" bind:value={draft.bm.markdownStyle}/></label>
+      <label class="s3x-field">{t('代码主题', 'Code theme')}<input class="s3x-input" bind:value={draft.bm.codeTheme}/></label>
+      <label class="s3x-field">CSS<textarea class="s3x-textarea" bind:value={draft.bm.customCss}></textarea></label>
+    </details>
+  </section>
 </div>

@@ -39,8 +39,16 @@
   let claimListed = false;
 
   // 目标列表异步到达时仍能选到有效目标：未选或已不存在时回退到第一个。
-  $: uploadTargetId = uploadTarget || prefs.targets[0]?.id || "";
-  $: claimTargetId = claimTarget || prefs.targets[0]?.id || "";
+  $: targets = prefs.targets.filter(target => target.provider !== 'piclist');
+  $: uploadTargetId = targets.find(item => item.id === uploadTarget)?.id || targets[0]?.id || '';
+  $: claimTargetId = targets.find(item => item.id === claimTarget)?.id || targets[0]?.id || '';
+  $: resetList(claimTargetId, claimPrefix, prefs);
+  function resetList(..._inputs: unknown[]) {
+    claimListed = false;
+    claimSelected = {};
+    claimCursor = undefined;
+    claimItems = [];
+  }
   $: filtered = resources.filter((item) => {
     if (filterTarget && item.targetId !== filterTarget) return false;
     if (keyword) {
@@ -53,7 +61,7 @@
     if (toDate && item.date > new Date(toDate + "T23:59:59.999").getTime()) return false;
     return true;
   });
-  $: selectedKeys = claimItems.filter((item) => claimSelected[item.key]).map((item) => item.key);
+  $: selectedKeys = claimItems.filter(item => claimSelected[item.key] === true).map(item => item.key);
 
   function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -133,10 +141,12 @@
     claimError = "";
     claimBusy = true;
     try {
-      const page = await actions.list(claimTargetId, claimPrefix.trim(), more ? claimCursor : undefined);
+      const target = claimTargetId, prefix = claimPrefix, snapshot = prefs;
+      const page = await actions.list(target, prefix.trim(), more ? claimCursor : undefined);
+      if (target !== claimTargetId || prefix !== claimPrefix || snapshot !== prefs) return;
       claimItems = more ? [...claimItems, ...page.items] : page.items;
       claimCursor = page.cursor;
-      claimSelected = {};
+      if (!more) claimSelected = {};
       claimListed = true;
     } catch (error) {
       claimError = message(error);
@@ -159,7 +169,7 @@
   }
 </script>
 
-<div class="s3x">
+<div class="s3x s3x-manager">
   <section class="s3x-section">
     <div class="s3x-actions">
       <button class="s3x-ghost" type="button" on:click={() => actions.settings()}>
@@ -197,7 +207,7 @@
       <label class="s3x-label" for="s3x-m-uptarget">{t("目标", "Target")}</label>
       <div class="s3x-ctl">
         <select class="s3x-select" id="s3x-m-uptarget" bind:value={uploadTarget}>
-          {#each prefs.targets as target (target.id)}
+          {#each targets as target (target.id)}
             <option value={target.id}>{target.name || target.id}</option>
           {/each}
         </select>
@@ -297,14 +307,14 @@
                         {task.state === "failed" ? t("重试", "Retry") : t("继续", "Resume")}
                       </button>
                     {/if}
-                    {#if task.state === "waiting" || task.state === "uploading" || task.state === "paused" || task.state === "failed"}
+                    {#if task.state === 'paused' || task.state === 'failed' || task.state === 'unknown'}
                       <!-- 宿主负责最终确认；放弃只中止本任务尚未合并的分片，已完成对象不删除。 -->
                       <button class="s3x-danger" type="button" on:click={() => run(task.id, () => actions.abandon(task.id))}>
                         {t("放弃上传", "Abandon")}
                       </button>
                     {/if}
                   </div>
-                  {#if task.state === "waiting" || task.state === "uploading" || task.state === "paused" || task.state === "failed"}
+                  {#if task.state === 'paused' || task.state === 'failed' || task.state === 'unknown'}
                     <p class="s3x-help">
                       {t(
                         "放弃只中止本任务尚未合并的分片，已完成的对象不会删除；清理失败或权限不足时可能残留分片费用。",
@@ -459,7 +469,7 @@
       <label class="s3x-label" for="s3x-m-ctarget">{t("目标", "Target")}</label>
       <div class="s3x-ctl">
         <select class="s3x-select" id="s3x-m-ctarget" bind:value={claimTarget}>
-          {#each prefs.targets as target (target.id)}
+          {#each targets as target (target.id)}
             <option value={target.id}>{target.name || target.id}</option>
           {/each}
         </select>
@@ -500,7 +510,7 @@
                   <input
                     type="checkbox"
                     aria-label={item.key}
-                    checked={!!claimSelected[item.key]}
+                    checked={claimSelected[item.key] === true}
                     on:change={(event) =>
                       (claimSelected = { ...claimSelected, [item.key]: event.currentTarget.checked })}
                   />

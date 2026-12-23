@@ -195,7 +195,7 @@ export function createStorage(t: Target, c: Credentials): Storage {
     credentials: { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey, sessionToken: c.sessionToken || undefined },
     maxAttempts: 1, followRegionRedirects: false,
     // 防止浏览器自动跟随跳转并把文件正文送到未确认的地址。
-    requestHandler: { requestInit: () => ({ redirect: 'error' }) },
+    requestHandler: { requestInit: () => ({ redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' }) },
     // 兼容不支持 SDK 自动校验和头的服务，且不读取整份 Blob 计算校验和。
     requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED',
   });

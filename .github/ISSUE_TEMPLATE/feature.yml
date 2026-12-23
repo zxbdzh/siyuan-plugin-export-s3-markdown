@@ -1,0 +1,34 @@
+name: 功能建议
+description: 提议新的使用流程或改进现有功能
+title: '[功能] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这是公开 Issue，请用虚构示例。** 不要粘贴笔记正文、真实附件、完整配置、访问密钥、令牌或预签名链接；截图和链接也需脱敏。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与当前困难
+      description: 说明从哪个入口操作、要交付什么、现在卡在哪里。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎样工作
+      description: 描述预期结果和怎样判断功能生效。如涉及外发，请说明什么内容发往哪里、何时需要确认以及失败时应如何处理。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现有做法或替代方案
+      description: 如果有，说明目前怎样解决，以及替代方案的不足。
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 我已检查正文、链接、截图和附件，没有提交凭据或私人数据。
+          required: true

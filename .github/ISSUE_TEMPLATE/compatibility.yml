@@ -1,0 +1,36 @@
+name: S3 厂商兼容
+description: 记录某个兼容服务在具体操作上的表现或限制
+title: '[兼容] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这是公开 Issue，请先脱敏。** 不要提交访问密钥、会话令牌、Authorization 请求头、预签名链接、真实桶名或对象路径、私有域名、完整配置或笔记正文。地址可用 `s3.example.test` 与 `cdn.example.test` 替换。不要求提供真实账号或进行真实上传。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 服务商与环境
+      description: 填写厂商及产品（自建时注明版本）、地域、插件和思源版本，以及桌面、网页或移动端环境。
+    validations:
+      required: true
+  - type: textarea
+    id: operation
+    attributes:
+      label: 操作、配置差异与结果
+      description: 说明单个操作（例如上传、读取、列前缀、生成访问链接、临时分享或分片）、寻址方式（路径式 / 虚拟主机式）和必要选项。请分开写上传端点与读者访问域名，说明预期、实际结果及脱敏错误码。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据来源与适用范围
+      description: 区分官方文档、本地模拟、真实环境已核对和未核实；有公开文档可附链接。请注明条件和已知限制，不用单项结果代替整个厂商的结论。
+    validations:
+      required: true
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 我已检查正文、链接、诊断、截图和附件，没有提交凭据或私人数据。
+          required: true

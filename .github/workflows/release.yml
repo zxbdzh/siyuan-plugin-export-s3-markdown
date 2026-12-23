@@ -1,62 +1,87 @@
-name: Create Release on Tag Push
+name: 检查与正式发布
 
 on:
+  pull_request:
   push:
+    branches:
+      - '**'
     tags:
-      - "v*"
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  check:
+    name: 检查代码与发布包
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
     steps:
-      # Checkout
-      - name: Checkout
-        uses: actions/checkout@v3
-
-      # Install Node.js
-      - name: Install Node.js
-        uses: actions/setup-node@v3
+      - uses: actions/checkout@v6
         with:
-          node-version: 20
-          registry-url: "https://registry.npmjs.org"
+          fetch-depth: 0
+          persist-credentials: false
 
-        # Install pnpm
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        id: pnpm-install
-        with:
-          version: 8
-          run_install: false
-
-      # Get pnpm store directory
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
+      - name: 检查提交差异
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            BASE_SHA=HEAD^1
+          elif [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            # 新分支没有推送前的提交，改用默认分支的共同祖先。
+            BASE_SHA=$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" HEAD)
+          fi
+          git diff --check "$BASE_SHA" HEAD
 
-      # Setup pnpm cache
-      - name: Setup pnpm cache
-        uses: actions/cache@v3
+      - name: 核对正式标签格式
+        if: github.ref_type == 'tag'
+        run: '[[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]'
+
+      - uses: actions/setup-node@v6
         with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
+          node-version: '24'
 
-      # Install dependencies
-      - name: Install dependencies
-        run: pnpm install
+      # pnpm 版本从 package.json 的 packageManager 读取。
+      - uses: pnpm/action-setup@v4
 
-      # Build for production, 这一步会生成一个 package.zip
-      - name: Build for production
+      - name: 安装锁定依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        run: pnpm check
+
+      - name: 离线行为测试
+        run: pnpm test
+
+      - name: 构建并校验发布包
         run: pnpm build
 
-      - name: Release
-        uses: ncipollo/release-action@v1
+      - uses: actions/upload-artifact@v5
+        if: github.ref_type == 'tag'
         with:
-          allowUpdates: true
+          name: package-zip
+          path: package.zip
+          if-no-files-found: error
+
+  release:
+    name: 发布已校验的正式包
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: package-zip
+
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ github.ref_name }}
+          artifacts: package.zip
           artifactErrorsFailBuild: true
-          artifacts: "package.zip"
-          token: ${{ secrets.GITHUB_TOKEN }}
+          allowUpdates: false
+          immutableCreate: true
           prerelease: false

@@ -1,0 +1,36 @@
+name: 缺陷报告
+description: 报告可复现的报错、行为异常或版本回归
+title: '[缺陷] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这是公开 Issue，请先脱敏。** 日志、截图和附件不得包含访问密钥、令牌、预签名链接、私有域名、真实桶名或对象路径、笔记正文。请用虚构数据复现，不要上传完整配置。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 使用环境
+      description: 填写插件版本、思源版本、客户端（桌面 / Docker 网页 / 移动端）及系统或浏览器版本；如涉及上传，仅填写服务名称。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最少复现步骤
+      description: 从触发入口开始，列出必要操作和选项；用虚构笔记及附件替代真实内容。
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 实际结果与预期结果
+      description: 说明发生了什么、预期是什么，以及是否每次都发生。可附脱敏后的错误提示。
+    validations:
+      required: true
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 我已检查正文、链接、日志、截图和附件，没有提交凭据或私人数据。
+          required: true

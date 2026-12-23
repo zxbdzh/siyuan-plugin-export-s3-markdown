@@ -166,9 +166,91 @@ qa.boot = async () => {
   };
   status('Ready');
 };
+// ?smoke 仅操作本页的生产组件。按界面状态等待，超时给出停在哪一步。
+qa.smoke = async () => {
+  const assert = (ok, step) => { if (!ok) throw Error(step); };
+  const wait = async (selector) => {
+    const end = performance.now() + 4000;
+    while (!$(selector)) {
+      assert(performance.now() < end, '等待超时 ' + selector);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return $(selector);
+  };
+  const accept = async () => (await wait('.s3x-confirm + .s3x-actions .s3x-btn')).click();
+  const close = () => $('dialog header button').click();
+  const open = async (tree = false) => {
+    $(tree ? '#tree' : '#top').click();
+    if (tree) $('#menu button').click();
+    $('#menu button').click();
+    await wait('dialog .s3x-asset');
+  };
+  const config = () => data.get('export-v2.json').prefs;
+  assert(typeof window.Buffer === 'undefined', '需要无 Buffer 的浏览器');
+  document.body.dispatchEvent(new Event('paste', {bubbles:true}));
+  $('#settings').click();
+  await wait('#s3x-endpoint');
+  assert(!qa.outbound.length && !qa.reads.length, '启动或粘贴触发传输');
+  assert(config().targets.length === 2 && !JSON.stringify(config()).includes('OLD-FIXTURE'), '迁移目标或凭据错误');
+  await qa.checkEndpoint();
+  close();
+  $('#settings').click();
+  await wait('#s3x-session-id');
+  for (const field of ['id', 'secret']) {
+    const input = $('#s3x-session-' + field);
+    input.value = 'SMOKE-' + field;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+  }
+  $('.s3x-top .s3x-btn').click();
+  await wait('.s3x-top [role=status]');
+  close();
+  for (const tree of [false, true]) {
+    await open(tree);
+    const boxes = document.querySelectorAll('.s3x-asset input');
+    assert(boxes.length === 2 && boxes[0].checked && !boxes[1].checked, '附件默认勾选错误');
+    boxes[1].click();
+    $('dialog .s3x-btn').click();
+    await accept();
+    await wait('body:not(:has(dialog))');
+    assert(qa.puts.length === 2 && qa.puts[0].text === '/assets/封面.png' && qa.puts[1].text === '/assets/使用 手册(1).pdf', '上传内容或次数错误');
+    const [image, pdf] = qa.puts.map(p => 'https://cdn.example.test/blog' + p.path.slice('/photos'.length));
+    const expected = original.replace('assets/封面.png', image).replace('assets/使用 手册(1).pdf', pdf);
+    assert(qa.copies.at(-1) === '文章开头\n\n' + expected + '\n\n文章结尾', '复制结果不一致');
+  }
+  assert(qa.copies.length === 2 && qa.copies[0] === qa.copies[1], '两次复制未复用');
+  const registrations = () => JSON.stringify([[...qa.events.keys()], qa.commands.map(c => c.langKey)]);
+  const before = registrations(), saved = JSON.stringify(config()), sent = qa.outbound.length;
+  await qa.boot();
+  assert(before === registrations() && qa.events.size === 6 && qa.commands.length === 4, '启停后入口异常');
+  assert(saved === JSON.stringify(config()) && qa.outbound.length === sent, '重启重新迁移或发送');
+  assert(!JSON.stringify([...data.values()]).includes('SMOKE-'), '会话凭据被持久化');
+  for (const fail of [true, false]) {
+    qa.fail = fail;
+    await open();
+    const dest = $('select[id^=s3x-to-]');
+    dest.value = config().targets.find(t => t.provider === 'piclist').id;
+    dest.dispatchEvent(new Event('change', {bubbles:true}));
+    await Promise.resolve();
+    assert(document.querySelectorAll('.s3x-asset input')[1].disabled, 'PicList 不能选 PDF');
+    $('dialog .s3x-btn').click();
+    await accept(); // PDF 保留本地链接
+    await accept(); // 只发图片
+    if (fail) {
+      await wait('dialog [role=alert]');
+      assert(qa.copies.length === 2, '失败时复制了缺图稿');
+      close();
+    } else await wait('body:not(:has(dialog))');
+  }
+  assert(qa.pic.length === 2 && qa.pic.every(([name,type,body]) => name === '封面.png' && type === 'image/png' && body === '/assets/封面.png'), '图床收件不符');
+  assert(qa.copies.length === 3 && qa.copies[2] === '文章开头\n\n' + original.replace('assets/封面.png','https://img.example.test/cover.png') + '\n\n文章结尾', '图床链接或未选引用错误');
+  status('PASS');
+};
 })();
 </script>
 <script src="../dist/index.js"></script>
-<script>window.qa.boot();
+<script>
+window.qa.boot().then(() => {
+  if (new URLSearchParams(location.search).has('smoke')) return window.qa.smoke();
+}).catch(error => { document.querySelector('output').textContent = 'FAIL · ' + error.message; });
 </script>
 </body></html>

@@ -99,9 +99,10 @@ test('连接只读、存在要求相同 ETag、下载失败不返回假文件、
   });
   const storage = createStorage({ ...target, publicBase: 'https://read.example.test' }, credentials);
   t.after(() => storage.close());
-  const status = await storage.check();
-  assert.match(status, /未获授权.*上传.*未验证/);
-  for (const secret of Object.values(credentials)) assert.ok(!status.includes(secret));
+  await assert.rejects(storage.check(), (error: Error) => {
+    assert.match(error.message, /未获授权.*上传.*未验证/);
+    return safe(error);
+  });
   assert.equal(await storage.exists(key, 'same'), false);
   const before = requests.length;
   assert.equal(await storage.exists(key, ''), false);

@@ -337,7 +337,7 @@ export function createStorage(t: Target, c: Credentials): Storage {
         return `配置格式有效，存储端可连通，桶的只读检查通过。${unknown}`;
       } catch (error) {
         const connection = httpStatus(error) ? '存储端已响应' : '未确认可连通';
-        return `配置格式有效，${connection}，桶的只读检查未通过：${reason(error)}${unknown}`;
+        throw new Error(`配置格式有效，${connection}，桶的只读检查未通过：${reason(error)}${unknown}`);
       }
     },
     async list(Prefix, ContinuationToken) {

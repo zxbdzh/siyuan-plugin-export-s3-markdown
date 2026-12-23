@@ -38,7 +38,9 @@ export function settings(ctx: Context, notebooks: SettingsActions['notebooks']):
       validate(dest);
       if (dest.provider === 'piclist') {
         const r = await fetch(dest.endpoint, { method: 'HEAD', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' });
-        return 'HTTP ' + r.status + t('，上传能力未验证。', '; upload not verified.');
+        const detail = 'HTTP ' + r.status + t('，上传能力未验证。', '; upload not verified.');
+        if (!r.ok) throw new Error(detail);
+        return detail;
       }
       return use(dest, vault.get(dest, typed), s => s.check());
     },

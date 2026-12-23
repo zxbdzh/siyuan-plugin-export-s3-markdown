@@ -29,30 +29,15 @@
 
   $: active = draft.targets.find((item) => item.id === activeId) ?? null;
   $: activeScheme = draft.schemes.find((item) => item.id === activeSchemeId) ?? null;
-  $: providers = providerOptions(draft.targets);
+  $: providers = [...new Set([...actions.presets.map(p => p.id), ...draft.targets.map(t => t.provider)])];
   $: preview = active ? safePreview(active) : "";
 
-  const PROVIDERS = [
-    "generic",
-    "aws",
-    "oss",
-    "cos",
-    "r2",
-    "minio",
-    "kodo",
-    "tos",
-    "b2",
-    "ceph",
-    "piclist"
-  ];
-
-  function providerOptions(targets: Target[]): string[] {
-    // 1.2.0 约定的目标类型：通用 S3、九家预设和 PicList；预设内容由宿主维护。
-    const list = [...PROVIDERS];
-    for (const target of targets) {
-      if (!list.includes(target.provider)) list.push(target.provider);
-    }
-    return list;
+  function unbind(target: Target) {
+    // 改收件地址时清掉还未保存的输入，不能把上一个服务的授权送给新地址。
+    delete session[target.id];
+    session = { ...session };
+    target.secretName = "";
+    draft = draft;
   }
 
   function safePreview(target: Target): string {
@@ -79,9 +64,7 @@
       // 只跟随预设替换未自定义的字段。切换服务时不带上旧授权。
       if (!target.endpoint || target.endpoint === before?.endpoint) target.endpoint = preset.endpoint;
       if (!target.region || target.region === before?.region) target.region = preset.region;
-      delete session[target.id];
-      target.secretName = "";
-      session = { ...session };
+      unbind(target);
       target.pathStyle = preset.pathStyle;
     }
     draft = draft;
@@ -196,14 +179,15 @@
   }
 
   async function check(target: Target) {
-    checkResult = { ...checkResult, [target.id]: { text: t("检查中…", "Checking…"), failed: false } };
+    const pending = { text: t("检查中…", "Checking…"), failed: false };
+    checkResult = { ...checkResult, [target.id]: pending };
     try {
       const creds = session[target.id];
       const filled = creds && (creds.accessKeyId || creds.secretAccessKey);
       const text = await actions.check(clone(target), filled ? { ...creds } : undefined);
-      checkResult = { ...checkResult, [target.id]: { text, failed: false } };
+      if (checkResult[target.id] === pending) checkResult = { ...checkResult, [target.id]: { text, failed: false } };
     } catch (error) {
-      checkResult = { ...checkResult, [target.id]: { text: message(error), failed: true } };
+      if (checkResult[target.id] === pending) checkResult = { ...checkResult, [target.id]: { text: message(error), failed: true } };
     }
   }
 
@@ -292,7 +276,7 @@
   </section>
 
   {#if active}
-    <section class="s3x-section">
+    <section class="s3x-section" on:input={() => { delete checkResult[activeId]; checkResult = { ...checkResult }; }}>
       <h2 class="s3x-h">{targetLabel(active)}</h2>
       <div class="s3x-field">
         <label class="s3x-label" for="s3x-name">{t("名称", "Name")}</label>
@@ -328,7 +312,7 @@
       </div>
       <div class="s3x-field">
         <label class="s3x-label" for="s3x-endpoint">{t("上传地址", "Endpoint")}</label>
-        <div class="s3x-ctl"><input class="s3x-input" id="s3x-endpoint" bind:value={active.endpoint} /></div>
+        <div class="s3x-ctl"><input class="s3x-input" id="s3x-endpoint" on:input={() => active && unbind(active)} bind:value={active.endpoint} /></div>
       </div>
       {#if !isPicList(active)}
       <div class="s3x-field">
@@ -419,7 +403,7 @@
               id="s3x-session-secret"
               type="password"
               autocomplete="off"
-              value={sessionOf(active.id).secretAccessKey}
+              value={session[active.id]?.secretAccessKey ?? ""}
               on:input={(event) => patchSession(active.id, { secretAccessKey: event.currentTarget.value })}
             />
           {:else}
@@ -428,7 +412,7 @@
               class="s3x-input"
               id="s3x-session-id"
               autocomplete="off"
-              value={sessionOf(active.id).accessKeyId}
+              value={session[active.id]?.accessKeyId ?? ""}
               on:input={(event) => patchSession(active.id, { accessKeyId: event.currentTarget.value })}
             />
             <label class="s3x-help" for="s3x-session-secret">{t("Secret access key", "Secret access key")}</label>
@@ -437,7 +421,7 @@
               id="s3x-session-secret"
               type="password"
               autocomplete="off"
-              value={sessionOf(active.id).secretAccessKey}
+              value={session[active.id]?.secretAccessKey ?? ""}
               on:input={(event) => patchSession(active.id, { secretAccessKey: event.currentTarget.value })}
             />
             <label class="s3x-help" for="s3x-session-token">
@@ -448,7 +432,7 @@
               id="s3x-session-token"
               type="password"
               autocomplete="off"
-              value={sessionOf(active.id).sessionToken ?? ""}
+              value={session[active.id]?.sessionToken ?? ""}
               on:input={(event) => patchSession(active.id, { sessionToken: event.currentTarget.value })}
             />
           {/if}
@@ -462,7 +446,15 @@
         <div class="s3x-ctl">
           <p class="s3x-preview s3x-mono">{preview}</p>
           <p class="s3x-help">
-            {t("检查只读：不写入也不删除任何文件。", "Checks are read-only: nothing is written or deleted.")}
+            {t("只读检查不写入或删除文件，也不能证明有上传权限。", "Read-only. No writes or deletions. Does not test upload permission.")}
+          </p>
+          <p class="s3x-help">
+            {#if isPicList(active)}
+              {t("网页端需允许思源来源的跨域请求。仅支持图片，不能续传。", "Allow the SiYuan origin in CORS. Images only; no resume.")}
+            {:else}
+              {t("网页端跨域（CORS）：只允许你的思源来源。检查用 HEAD，上传用 PUT；分片还需 GET、POST、中止用 DELETE，并向浏览器公开 ETag 响应头。",
+                "CORS: allow only your SiYuan origin. Check: HEAD; upload: PUT. Multipart also needs GET, POST, DELETE for abort, and an exposed ETag header.")}
+            {/if}
           </p>
           <div class="s3x-actions">
             <button class="s3x-ghost" type="button" on:click={() => active && check(active)}>
@@ -684,7 +676,7 @@
         <div class="s3x-ctl">
           <select class="s3x-select" id="s3x-s-attach" bind:value={activeScheme.attachments}>
             <option value="images">{t("仅本地图片", "Local images only")}</option>
-            <option value="all">{t("全部选中的附件", "All selected attachments")}</option>
+            <option value="all">{t("所有本地附件", "All local attachments")}</option>
             <option value="none">{t("不上传附件", "No attachments")}</option>
           </select>
         </div>

@@ -178,7 +178,7 @@ test('目标冲突不能猜收件人；切换到本地后不再上传', async ()
   assert.equal(g.assets[0].selected, false);
 });
 
-test('同一清单上传结果未知时不允许第二次写入', async () => {
+test('丢失回执后重开清单仍阻止重发，核对成功后新旧清单都复用原路径', async () => {
   const store = memory(); store.values.set('s3-config.json', old);
   const { prefs } = await loadSettings(store);
   const vault = new Vault(() => ''); vault.session.set(binding(prefs.targets[0]), creds);
@@ -207,13 +207,80 @@ test('同一清单上传结果未知时不允许第二次写入', async () => {
   await assert.rejects(restarted.verify(dest, id), /denied/);
   assert.equal(restarted.get(id).state, 'unknown');
   await assert.rejects(uploadGroup(g, restarted, () => {}));
+  const [fresh] = await prepare([{ ...source, markdown: '![1](assets/x.png)' }], newScheme(), prefs, async p => new Blob([p]));
+  assert.notEqual(fresh.assets[0].key, key);
+  await assert.rejects(uploadGroup(fresh, restarted, () => {}));
+  assert.match(fresh.assets[0].error!, /核对云端文件/);
+  assert.equal(restarted.rows.size, 1);
+  assert.equal(attempts, 1);
   remote = 'assets/x.png';
   await restarted.verify(dest, id);
   await restarted.restore();
   assert.equal(restarted.get(id).state, 'done');
   await uploadGroup(g, restarted, () => {});
   assert.ok(g.assets[0].url?.endsWith(key));
+  await uploadGroup(fresh, restarted, () => {});
+  assert.equal(fresh.assets[0].url, g.assets[0].url);
   assert.equal(attempts, 1);
+});
+
+test('排队文件先落盘，重启后手动重选；同大小错误文件不发送也不改变原指纹', { timeout: 4000 }, async () => {
+  const store = memory(); store.values.set('s3-config.json', old);
+  const { prefs } = await loadSettings(store);
+  const dest = prefs.targets[0];
+  const vault = new Vault(() => ''); vault.session.set(binding(dest), creds);
+  const entered = Promise.withResolvers<void>(), queued = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const live = new Transfers(store, vault, () => {
+    if ([...live.rows.values()].some(r => r.state === 'waiting' && r.key === 'two')) queued.resolve();
+  }, () => ({ ...mockStorage([]), async upload(path) {
+    assert.equal(path, 'one'); entered.resolve(); await release.promise; return {};
+  } }));
+  const item = (key: string) => ({ key, source: '本机文件', name: key, file: new Blob([key]) });
+  const first = live.send(dest, item('one'));
+  await entered.promise;
+  const second = live.send(dest, item('two'));
+  await queued.promise;
+  const snapshot = memory();
+  for (const [k, v] of store.values) await snapshot.write(k, v);
+  live.stop(); release.resolve();
+  await first; await assert.rejects(second, /暂停/);
+  const writes: string[] = [];
+  const next = new Transfers(snapshot, vault, () => {}, () => mockStorage(writes));
+  await next.restore();
+  const row = [...next.rows.values()].find(r => r.key === 'two')!;
+  assert.equal(row.state, 'paused'); assert.equal(row.needsFile, true);
+  vault.session.set(binding(dest), creds);
+  await assert.rejects(next.send(dest, { ...item('two'), file: new Blob(['bad']) }, row.id), /内容与原任务不同/);
+  await next.restore();
+  assert.equal(next.get(row.id).state, 'paused'); assert.deepEqual(writes, []);
+  assert.match(await next.send(dest, item('two'), row.id), /\/two$/);
+  assert.deepEqual(writes, ['two']);
+});
+
+test('两台设备各自增加上传与同名认领，同步后双方都保留，认领不作复用依据', async () => {
+  const left = memory(), right = memory(); left.values.set('s3-config.json', old);
+  const dest = (await loadSettings(left)).prefs.targets[0];
+  const writes: string[] = [];
+  const device = (store: ReturnType<typeof memory>) => {
+    const vault = new Vault(() => ''); vault.session.set(binding(dest), creds);
+    return new Transfers(store, vault, () => {}, () => mockStorage(writes));
+  };
+  const a = device(left), b = device(right);
+  for (const [client, key] of [[a, 'A'], [b, 'B']] as const) {
+    await client.claim(dest, 'legacy/same', 1);
+    await client.send(dest, { key, name: 'same', source: source.id, file: new Blob([key]) });
+  }
+  const entries = [...left.values, ...right.values].filter(([k]) => /^s3-[a-f0-9]{32}\.json$/.test(k));
+  assert.equal(entries.length, 4);
+  assert.doesNotMatch(JSON.stringify(entries), /TEMPKEY|TESTID|OLDKEY|markdown/);
+  for (const [k, v] of entries) { await left.write(k, v); await right.write(k, v); }
+  for (const client of [a, b]) {
+    await client.restore();
+    assert.deepEqual([...client.rows.values()].map(r => r.key).sort(), ['A', 'B', 'legacy/same', 'legacy/same']);
+  }
+  await a.send(dest, { key: 'C', name: 'same', source: source.id, file: new Blob(['B']) });
+  await a.send(dest, { key: 'D', name: 'same', source: source.id, file: new Blob(['D']) });
+  assert.deepEqual(writes, ['A', 'B', 'D']);
 });
 
 test('跨笔记本的同一附件按各自目标改链，本地随包不会默认装入上云包', async () => {

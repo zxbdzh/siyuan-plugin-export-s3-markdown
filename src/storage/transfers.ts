@@ -48,6 +48,7 @@ export function message(e: unknown) {
 export class Transfers {
   rows = new Map<string, Row>();
   private controllers = new Map<string, AbortController>();
+  private staging = Promise.resolve();
   private tail = Promise.resolve();
   private stopped = false;
   private journal: Journal;
@@ -78,9 +79,9 @@ export class Transfers {
     this.notify();
   }
   private async save(row: Row) {
+    await this.journal.write('s3-' + row.id + '.json', JSON.parse(JSON.stringify(row)));
     this.rows.set(row.id, row);
     this.notify();
-    await this.journal.write('s3-' + row.id + '.json', JSON.parse(JSON.stringify(row)));
   }
   get(id: string, target?: Target) {
     const row = this.rows.get(id);
@@ -142,37 +143,65 @@ export class Transfers {
     await this.forget(id);
   }
 
-  send(t: Target, item: Item, resumeId?: string) {
+  async send(t: Target, item: Item, resumeId?: string) {
+    // 计算指纹也串行，但不等网络：前一个文件仍在上传时，后一个已可从本地日志恢复。
+    const staged = this.staging.then(() => this.enqueue(t, item, resumeId));
+    this.staging = staged.then(() => {}, () => {});
+    return (await staged).result;
+  }
+
+  private checkUnknown(row: Row) {
+    for (const old of this.rows.values()) {
+      if (old.state === 'unknown' && old.scope === row.scope && old.fingerprint === row.fingerprint && old.size === row.size) {
+        throw new Error('同一内容上传结果未知，请先在资源与任务中核对云端文件。 / Verify the pending upload first.');
+      }
+    }
+  }
+
+  private async enqueue(t: Target, item: Item, resumeId?: string) {
+    validate(t);
+    item.check?.();
+    if (this.stopped) throw new Error('已暂停');
+    const pic = t.provider === 'piclist';
+    const hash = pic ? '' : await fingerprint(item.file);
+    item.check?.();
     // 同一清单内点重试必须接回原任务，尤其不能绕过结果未知或分片校验。
     if (!resumeId && t.provider !== 'piclist') {
       const existing = [...this.rows.values()].find(r => r.scope === scope(t) && r.key === item.key);
-      if (existing?.state === 'done') return this.reuseCompleted(t, existing, item);
+      if (existing?.state === 'done') return { result: this.reuseCompleted(t, existing, item, hash) };
+      if (existing?.state === 'unknown') this.checkUnknown(existing);
       resumeId = existing?.id;
     }
-    validate(t);
-    item.check?.();
-    const row: Row = resumeId ? this.get(resumeId, t) : {
+    const row: Row = resumeId ? { ...this.get(resumeId, t) } : {
       id: uid(), scope: scope(t), name: item.name, source: item.source, key: item.key, size: item.file.size,
       targetId: t.id, targetName: t.name, state: 'waiting', date: Date.now(), claimed: false, bytes: 0,
     };
     if (this.stopped || this.controllers.has(row.id) || (resumeId && !['failed', 'paused'].includes(row.state))) {
       throw new Error('任务不允许直接重试。');
     }
-    const control = new AbortController();
-    this.controllers.set(row.id, control);
+    if (resumeId && (row.fingerprint !== hash || item.file.size !== row.size)) throw new Error('文件内容与原任务不同。');
+    row.fingerprint = hash;
+    row.needsFile = true;
     row.state = 'waiting';
-    this.rows.set(row.id, row);
-    this.notify();
-    // 一次只读取和提交一个文件；同一会话中的相同资源也不会竞态创建两个对象。
-    const run = this.tail.then(() => this.transfer(t, item.file, row, control.signal, !!resumeId, item.check))
+    delete row.message;
+    if (!pic) this.checkUnknown(row);
+    const control = new AbortController();
+    const waiting = this.controllers.size > 0;
+    this.controllers.set(row.id, control);
+    // 空闲时直接进入传输，避免每次复用已有资源都留下新日志。
+    if (waiting && !pic) {
+      try { await this.save(row); }
+      catch (e) { this.controllers.delete(row.id); throw e; }
+    }
+    const run = this.tail.then(() => this.transfer(t, item.file, row, control.signal, waiting || !!resumeId, item.check))
       .finally(() => { this.controllers.delete(row.id); this.notify(); });
     this.tail = run.then(() => {}, () => {});
-    return run;
+    return { result: run };
   }
 
-  private async reuseCompleted(t: Target, row: Row, item: Item) {
+  private async reuseCompleted(t: Target, row: Row, item: Item, hash: string) {
     // 管理页可能已核对成功；旧清单再次交付只能指向已核对的内容，不能覆盖原路径。
-    if (!row.claimed && row.etag && row.fingerprint === await fingerprint(item.file)) {
+    if (!row.claimed && row.etag && row.fingerprint === hash) {
       item.check?.();
       const client = this.open(t, this.vault.get(t));
       try {
@@ -181,26 +210,24 @@ export class Transfers {
     }
     throw new Error('无法确认该路径的原文件，请重新生成清单。 / Reopen the export to use a new key.');
   }
-  private async transfer(t: Target, file: Blob, row: Row, signal: AbortSignal, resume: boolean, check?: () => void) {
+  private async transfer(t: Target, file: Blob, row: Row, signal: AbortSignal, recorded: boolean, check?: () => void) {
     let client: Storage | undefined;
     let submitted = false;
     const pic = t.provider === 'piclist';
     try {
-      const hash = await fingerprint(file);
-      if (resume && (row.fingerprint !== hash || file.size !== row.size)) throw new Error('文件内容与原任务不同。');
-      row.fingerprint = hash;
-      row.needsFile = true;
-      row.message = undefined;
+      const hash = row.fingerprint!;
       if (signal.aborted) throw new Error('已暂停');
       check?.();
       const creds = this.vault.get(t);
       if (!pic) {
+        // 等候期间前一项也可能刚丢失回执；新清单的随机路径不能绕过核对。
+        this.checkUnknown(row);
         client = this.open(t, creds);
         if (!row.checkpoint) {
           for (const old of this.rows.values()) {
             if (old.state === 'done' && !old.claimed && old.scope === row.scope && old.fingerprint === hash && old.etag &&
               await client.exists(old.key, old.etag)) {
-              if (resume) await this.journal.write('s3-' + row.id + '.json', { id: row.id });
+              if (recorded) await this.journal.write('s3-' + row.id + '.json', { id: row.id });
               this.rows.delete(row.id);
               return accessUrl(t, old.key);
             }

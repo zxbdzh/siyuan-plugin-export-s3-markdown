@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import JSZip from 'jszip';
 import { cleanBase } from '../config.ts';
 import { archive, safeName } from './archive.ts';
 import { renderHtml } from './markdown.ts';
@@ -6,8 +7,11 @@ import { rewritten, type Group } from './plan.ts';
 import type { Preferences, Scheme } from '../ui/types.ts';
 import { kernel } from '../host.ts';
 
-export const conversions = ['EPUB', 'RTF', 'ODT', 'MediaWiki', 'OrgMode', 'OPML', 'Textile', 'AsciiDoc', 'ReStructuredText'] as const;
-export type Format = Scheme['format'] | 'bm' | 'assets' | 'docx' | typeof conversions[number];
+export const conversions = {
+  EPUB: '.epub', RTF: '.rtf', ODT: '.odt', MediaWiki: '.wiki', OrgMode: '.org',
+  OPML: '.opml', Textile: '.textile', AsciiDoc: '.adoc', ReStructuredText: '.rst',
+};
+export type Format = Scheme['format'] | 'bm' | 'assets' | 'docx' | keyof typeof conversions;
 export type Confirm = (title: string, body: string) => Promise<void>;
 export function download(name: string, file: Blob) {
   const link = document.createElement('a');
@@ -81,14 +85,22 @@ export async function product(groups: Group[], format: Format, scheme: Scheme, b
     const html = DOMPurify.sanitize(raw, { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'form', 'input', 'button'] });
     return { name: name + '.html', file: new Blob(['<!doctype html><meta charset="utf-8">', html], { type: 'text/html' }) };
   }
-  if (!conversions.some(c => c === format)) throw new Error('不支持的格式 / Unsupported format.');
+  if (format === 'assets' || format === 'docx' || !Object.hasOwn(conversions, format)) throw new Error('不支持的格式 / Unsupported format.');
+  if (cloud) throw new Error('思源原生导出仅本地交付 / Native exports are local only.');
   check();
   const { zip } = await kernel<{ zip: string }>('export/export' + format, { id: docs[0].id });
-  if (!zip?.startsWith('/export/') || new URL(zip, location.origin).origin !== location.origin ||
-    !new URL(zip, location.origin).pathname.startsWith('/export/')) throw new Error('思源未生成可下载的文件，请检查 Pandoc。 / Check Pandoc.');
+  check();
+  // 两版思源都返回 /export/ 下的单个 ZIP 文件名，不接受其他目录或绝对网址。
+  if (typeof zip !== 'string' || !/^\/export\/[^/\\?#\x00-\x1f]+\.zip$/.test(zip) || /%2f|%5c/i.test(zip)) {
+    throw new Error('思源未生成可下载的文件，请检查 Pandoc。 / Check Pandoc.');
+  }
   const response = await fetch(zip, { redirect: 'error' });
   if (!response.ok) throw new Error('原生成品下载失败 / Native download failed.');
   const file = await response.blob();
-  if (await file.slice(0, 2).text() !== 'PK') throw new Error('没有取得有效的原生 ZIP / Invalid native archive.');
+  // Pandoc 失败时思源仍可能返回只有附件的包。只读目录，不解压或改写原件。
+  const nativeZip = await JSZip.loadAsync(await file.arrayBuffer()).catch(() => undefined);
+  if (!nativeZip || !Object.values(nativeZip.files).some(f => !f.dir && !f.name.startsWith('assets/') && f.name.endsWith(conversions[format]))) {
+    throw new Error('原生 ZIP 中找不到所选格式的文件，请检查 Pandoc。 / Missing converted file in SiYuan ZIP. Check Pandoc.');
+  }
   return { name: name + '-' + format + '.zip', file };
 }

@@ -108,10 +108,17 @@
       const names = docs.map(d => d.title).join('\n');
       if (!managed) {
         if (!native || docs.length !== 1) throw new Error(t('只支持单篇完整文档。', 'One complete document only.'));
-        await approve(t('交给思源原样导出？', 'Export via SiYuan?'), names + '\n' +
-          t('仅本地交付。原生转换可能展开引用和嵌入，不改写附件，依赖宿主和 Pandoc。', 'Local only. References may expand. Requires host support and Pandoc.'));
+        if (format === 'docx' && (!desktop || !/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(directory.trim()))) {
+          throw new Error(t('请输入本机绝对目录。', 'Enter an absolute local folder.'));
+        }
+        const scope = format === 'docx'
+          ? t('Word 不合并子文档。保存目录为 ', 'Word excludes subdocuments. Save to ') + directory.trim()
+          : t('思源 3.2.1 会打包子文档，3.9.0 按思源导出设置决定。请在分享前检查 ZIP。',
+            'SiYuan 3.2.1 includes subdocuments. In 3.9.0 this depends on your export settings. Check the ZIP before sharing.');
+        await approve(t('交给思源原样导出？', 'Export via SiYuan?'), [names, scope,
+          t('仅保存到本地，不改写附件。引用和嵌入可能展开。转换需要 Pandoc。',
+            'Local only. Attachment links stay unchanged. References and embeds may expand. Requires Pandoc.')].join('\n'));
         if (format === 'docx') {
-          if (!/^(?:[a-z]:[\\/]|\/)/i.test(directory.trim())) throw new Error(t('请输入本机绝对目录。', 'Enter an absolute local folder.'));
           const r = await kernel<{ path: string }>('export/exportDocx', { id: docs[0].id, savePath: directory.trim(), merge: false, removeAssets: true });
           if (!r.path) throw new Error('Word: ' + t('请检查 Pandoc 和目录权限。', 'Check Pandoc and folder permissions.'));
           finish(t('Word 已保存到所选目录。', 'Word document saved.')); return;
@@ -194,7 +201,7 @@
           {#if native}
             <optgroup label={t('思源原生 · 仅本地', 'SiYuan · local only')}>
               {#if desktop}<option value="docx">Word · DOCX</option>{/if}
-              {#each conversions as name}<option value={name}>{name}</option>{/each}
+              {#each Object.keys(conversions) as name}<option value={name}>{name}</option>{/each}
             </optgroup>
           {/if}
         </select>

@@ -127,6 +127,51 @@ test('模拟思源、升级与重新绑定：只发送选中图片和 PDF，自�
   assert.equal(transfers.rows.size, 2);
 });
 
+test('原生转换仅下载思源返回的本地包，缺少对应格式、路径越界或清单失效时停止', async t => {
+  const { prefs } = await loadSettings(memory());
+  const scheme = prefs.schemes[0];
+  const groups = [{ docs: [source], assets: [] }];
+  const requested: string[] = [];
+  let path = '/export/%E6%96%87.epub.zip', expired = false;
+  const zip = new JSZip();
+  zip.file('文章/笔记.epub', 'sample');
+  let bytes = await zip.generateAsync({ type: 'arraybuffer' });
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    requested.push(url);
+    assert.equal(init.redirect, 'error');
+    if (url === '/api/export/exportEPUB') {
+      assert.deepEqual(JSON.parse(String(init.body)), { id: source.id });
+      return Response.json({ code: 0, data: { zip: path } });
+    }
+    assert.equal(url, path);
+    return new Response(bytes);
+  });
+  const run = (cloud = false) => product(groups, 'EPUB', scheme, prefs.bm, () => {
+    if (expired && requested.length) throw Error('清单失效');
+  }, cloud);
+  await assert.rejects(run(true), /仅本地/);
+  assert.deepEqual(requested, []);
+  const out = await run();
+  assert.equal(out.name, '文章-EPUB.zip');
+  assert.deepEqual(await out.file.arrayBuffer(), bytes);
+  assert.deepEqual(requested, ['/api/export/exportEPUB', path]);
+  for (const invalid of [new ArrayBuffer(0), await new JSZip().file('assets/a.png', 'pic').generateAsync({ type: 'arraybuffer' })]) {
+    bytes = invalid;
+    await assert.rejects(run(), /原生 ZIP/);
+  }
+  for (const invalid of ['https://example.test/export/x.zip', '/export/../data/x.zip', '/export/%2e%2e/x.zip', '']) {
+    path = invalid;
+    requested.length = 0;
+    await assert.rejects(run(), /未生成/);
+    assert.deepEqual(requested, ['/api/export/exportEPUB']);
+  }
+  path = '/export/ok.zip';
+  expired = true;
+  requested.length = 0;
+  await assert.rejects(run(), /清单失效/);
+  assert.deepEqual(requested, ['/api/export/exportEPUB']);
+});
+
 test('识别引用式、HTML、转义链接；不扫描代码、注释、未使用定义和越界路径', () => {
   const md = ['![图][a] [x](assets/a\\(1\\).pdf)', '', '[a]: <assets/A B.png>', '[unused]: assets/b.png', '',
     '<video poster="assets/a.jpg" src="assets/x.mp4"></video>', '<!-- <img src="assets/z.png"> -->', '',

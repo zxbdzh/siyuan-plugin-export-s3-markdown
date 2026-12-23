@@ -39,6 +39,16 @@ document.body.classList.toggle('dark', params.has('dark'));
 window.siyuan = {config:{lang:params.has('en') ? 'en_US' : 'zh_CN'}};
 Object.defineProperty(navigator, 'clipboard', {value:{async writeText(s){qa.copies.push(s)}}});
 window.fetch = async (url, init) => {
+  if (url === '/api/export/exportEPUB') {
+    qa.reads.push('EPUB:' + JSON.parse(init.body).id);
+    return Response.json({code:0, data:{zip:'/export/sample.epub.zip'}});
+  }
+  if (url === '/export/sample.epub.zip') {
+    qa.reads.push(url);
+    // 只有 sample.epub 一项的模拟 ZIP，浏览器验收只检查原样下载，不模拟 Pandoc。
+    const sample = 'UEsDBAoAAAAAAAAAIQDapNIOCQAAAAkAAAALAAAAc2FtcGxlLmVwdWJ0ZXN0LWVwdWJQSwECFAAKAAAAAAAAACEA2qTSDgkAAAAJAAAACwAAAAAAAAAAAAAAAAAAAAAAc2FtcGxlLmVwdWJQSwUGAAAAAAEAAQA5AAAAMgAAAAAA';
+    return new Response(Uint8Array.from(atob(sample), c => c.charCodeAt(0)));
+  }
   if (typeof url === 'string' && url.endsWith('/getBlockKramdown')) qa.reads.push('document');
   if (typeof url === 'string' && url.startsWith('/api/')) {
     const {path} = JSON.parse(init.body);

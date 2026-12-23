@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import JSZip from 'jszip';
-import { binding, clearLegacy, loadSettings, newScheme, SETTINGS, Vault } from '../src/config.ts';
-import { enumerate, readCopies, readAsset } from '../src/host.ts';
+import { binding, clearLegacy, destination, loadSettings, newScheme, SETTINGS, Vault } from '../src/config.ts';
+import { enumerate, journal, readCopies, readAsset } from '../src/host.ts';
 import { manager, settings } from '../src/actions.ts';
 import { format, references, rewrite } from '../src/export/markdown.ts';
 import { prepare, rewritten, uploadGroup } from '../src/export/plan.ts';
@@ -60,6 +60,38 @@ test('旧配置按白名单迁移一次，旧明文绝不复用；手动清理�
   store.values.set(SETTINGS, { version: 99 });
   await assert.rejects(loadSettings(store));
   assert.deepEqual(store.values.get(SETTINGS), { version: 99 });
+});
+
+test('损坏的思源配置不回显响应内容，也不按首次使用覆盖原文件', async t => {
+  let writes = 0;
+  const store = journal('fixture', async () => { writes++; });
+  t.mock.method(globalThis, 'fetch', async () => new Response('PRIVATE-KEY: invalid JSON'));
+  await assert.rejects(loadSettings(store), (error: Error) => {
+    assert.doesNotMatch(error.message, /PRIVATE/);
+    assert.match(error.message, /思源/);
+    return true;
+  });
+  assert.equal(writes, 0);
+});
+
+test('外部排版响应损坏时不把正文片段带入错误提示', async t => {
+  const { prefs } = await loadSettings(memory());
+  t.mock.method(globalThis, 'fetch', async () => new Response('PRIVATE-TEXT: invalid JSON'));
+  const docs = [{ ...source, markdown: 'PRIVATE-TEXT' }];
+  await assert.rejects(product([{ docs, assets: [] }], 'bm', prefs.schemes[0], prefs.bm, () => {}), (error: Error) => {
+    assert.doesNotMatch(error.message, /PRIVATE/);
+    assert.match(error.message, /本地 HTML/);
+    return true;
+  });
+});
+
+test('确认清单明确区分私有、未知和用户声明公开，访问域名不代表已验证', async () => {
+  const store = memory(); store.values.set('s3-config.json', old);
+  const [target] = (await loadSettings(store)).prefs.targets;
+  const describe = (visibility: 'private' | 'unknown' | 'public') => destination({ ...target, visibility }, zh => zh);
+  assert.match(describe('private'), /私有.*授权/);
+  assert.match(describe('unknown'), /未确认/);
+  assert.match(describe('public'), /公开.*未验证/);
 });
 
 test('英文设置覆盖所有预设和 PicList，切换语言不改变目标和能力开关', async () => {

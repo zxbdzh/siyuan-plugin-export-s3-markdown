@@ -50,7 +50,8 @@ async function typeset(markdown: string, bm: Preferences['bm'], check: () => voi
     const r = await fetch(base + '/markdown/' + action, { method: 'POST', credentials: 'omit', redirect: 'error',
       referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (r.ok) {
-      const result = (await r.json())?.result;
+      // 服务可能原样回显正文，禁止把解析器的响应片段带入提示。
+      const result = (await r.json().catch(() => null))?.result;
       if (typeof result === 'string' && result.trim()) return result;
     }
     throw new Error('排版失败，请改为本地 HTML。 / Formatting failed. Try local HTML.');

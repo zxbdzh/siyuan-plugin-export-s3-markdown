@@ -6,7 +6,8 @@ async function post(api: string, body: object) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'error',
   });
   if (!r.ok) throw new Error('思源请求失败 / SiYuan request failed: ' + api + ' (' + r.status + ')');
-  return r.json();
+  // JSON 解析错误可能包含配置或笔记原文，只标明发生错误的接口。
+  return r.json().catch(() => { throw new Error('思源响应格式异常 / Invalid SiYuan response: ' + api); });
 }
 
 export async function kernel<T>(api: string, body: object): Promise<T> {

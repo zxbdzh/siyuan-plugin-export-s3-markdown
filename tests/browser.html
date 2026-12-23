@@ -30,7 +30,7 @@ const data = new Map([
   ['s3-config.json', {bucket:'photos', endpoint:'https://store.example.test', customDomain:'https://cdn.example.test/blog', mdPrefix:'文章开头', mdSuffix:'文章结尾', accessKey:'OLD-FIXTURE'}],
   ['piclist-config.json', {piclistServerUrl:'https://pictures.example.test'}]
 ]);
-const qa = window.qa = { puts:[], copies:[], data, original, protyle, events:new Map(), commands:[], pic:[], notes:[] };
+const qa = window.qa = { outbound:[], reads:[], puts:[], copies:[], data, original, protyle, events:new Map(), commands:[], pic:[], notes:[] };
 const $ = s => document.querySelector(s);
 const status = text => { $('output').textContent = text; qa.notes.push(text); };
 window.onerror = msg => status(String(msg));
@@ -39,6 +39,7 @@ document.body.classList.toggle('dark', params.has('dark'));
 window.siyuan = {config:{lang:params.has('en') ? 'en_US' : 'zh_CN'}};
 Object.defineProperty(navigator, 'clipboard', {value:{async writeText(s){qa.copies.push(s)}}});
 window.fetch = async (url, init) => {
+  if (typeof url === 'string' && url.endsWith('/getBlockKramdown')) qa.reads.push('document');
   if (typeof url === 'string' && url.startsWith('/api/')) {
     const {path} = JSON.parse(init.body);
     if (url.endsWith('/getFile')) return Response.json(data.get(path.split('/').pop()) || {code:404});
@@ -50,6 +51,8 @@ window.fetch = async (url, init) => {
     }[url];
     if (result) return Response.json({code:0,data:result});
   }
+  if (String(url).startsWith('/assets/')) qa.reads.push(decodeURIComponent(url));
+  else qa.outbound.push(new URL(url.url || url).host);
   if (String(url).startsWith('/assets/')) return new Response(decodeURIComponent(url),{headers:{'Content-Type':url.endsWith('.png')?'image/png':'application/pdf'}});
   if (String(url)==='https://pictures.example.test/upload') {
     const f = init.body.get('image'); qa.pic.push([f.name,f.type,await f.text()]);
@@ -126,6 +129,29 @@ qa.boot = async () => {
       throw Error('修改地址后未保留新值或未解除旧授权');
     }
     return true;
+  };
+  // 使用真实 Range 和最小的宿主转换替身，断言传给转换器的内容没有扩大选区。
+  qa.selection = (mode = 'rich') => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div data-type="NodeParagraph"><div contenteditable="true">选区外<span data-type="strong">重点</span><span data-type="a" data-href="assets/pick.pdf">选中</span><span data-type="a" data-href="assets/outside.pdf">其他</span></div></div>';
+    const line = root.firstChild.firstChild;
+    const range = new Range();
+    if (mode === 'part') {
+      const link = line.children[1].firstChild;
+      range.setStart(link, 1); range.setEnd(link, 2);
+    } else {
+      range.setStart(line, 1); range.setEnd(line, 3);
+    }
+    const lute = { BlockDOM2StdMd(html) {
+      qa.fragment = html;
+      if (mode === 'unsupported') return '';
+      const temp = document.createElement('div'); temp.innerHTML = html;
+      if (html.includes('选区外') || html.includes('outside.pdf') || !temp.querySelector('[data-type="NodeParagraph"]')) throw Error('扩大选区');
+      for (const el of temp.querySelectorAll('[data-href]')) el.replaceWith('[' + el.textContent + '](' + el.dataset.href + ')');
+      for (const el of temp.querySelectorAll('[data-type="strong"]')) el.replaceWith('**' + el.textContent + '**');
+      return temp.textContent;
+    } };
+    qa.events.get('open-menu-content')({ detail: { menu: new Menu(), range, protyle: { ...protyle, lute, wysiwyg: { element: root } } } });
   };
   status('Ready');
 };

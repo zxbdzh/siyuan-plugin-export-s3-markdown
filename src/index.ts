@@ -14,6 +14,27 @@ import Settings from './ui/Settings.svelte';
 const tabType = 's3-resources';
 const icon = 'iconCloud';
 
+function selectedMarkdown({ protyle, range }: IEventBusMap['open-menu-content']) {
+  if (!range || range.collapsed) return undefined;
+  const root = protyle.wysiwyg?.element ?? protyle.element;
+  if (!root.contains(range.commonAncestorContainer)) return '';
+  try {
+    // cloneContents 不包含公共祖先。只补选区外壳，绝不把相邻的正文或附件交给转换器。
+    let fragment: Node = range.cloneContents();
+    const common = range.commonAncestorContainer;
+    for (let el = common instanceof Element ? common : common.parentElement; el && el !== root; el = el.parentElement) {
+      const shell = el.cloneNode(false);
+      shell.appendChild(fragment);
+      fragment = shell;
+    }
+    const box = document.createElement('div');
+    box.appendChild(fragment);
+    if (box.querySelector('[data-type="NodeBlockQueryEmbed"], [data-type="NodeWidget"], iframe')) return '';
+    const lute = protyle.lute ?? window.Lute?.New();
+    return lute?.BlockDOM2StdMd(box.innerHTML) || '';
+  } catch { return ''; }
+}
+
 function currentEditor() {
   if (typeof getActiveEditor === 'function') return getActiveEditor()?.protyle;
   // 旧版无活动编辑器接口时，不在分屏窗口里猜测用户要导出的那一篇。
@@ -179,6 +200,9 @@ export default class ExportPlugin extends Plugin {
 
   private async start(input: Selection, format?: Format, track = false) {
     const { prefs, transfers } = this.ctx;
+    if (input.mode === 'selection' && !input.text?.trim()) {
+      throw new Error(this.t('无法安全转换选区，请改用块菜单导出。', 'Cannot convert the selection. Export from the block menu instead.'));
+    }
     if (!input.ids[0] && !input.notebookId) throw new Error(this.t('请打开一篇文档，或从文档树右键导出。', 'Open a document or use the document tree menu.'));
     let closed = false;
     const check = () => {
@@ -248,10 +272,10 @@ export default class ExportPlugin extends Plugin {
     const editorMenu = (detail: IEventBusMap['click-editortitleicon'] | IEventBusMap['open-menu-content'], text?: string) => {
       const { protyle, menu } = detail;
       if (protyle.block.rootID) add(menu, { ids: [protyle.block.rootID], notebookId: protyle.notebookId,
-        mode: text ? 'selection' : 'current', text }, true);
+        mode: text === undefined ? 'current' : 'selection', text }, true);
     };
     on('click-editortitleicon', detail => editorMenu(detail));
-    on('open-menu-content', detail => editorMenu(detail, detail.range?.toString()));
+    on('open-menu-content', detail => editorMenu(detail, selectedMarkdown(detail)));
     on('click-blockicon', ({ menu, blockElements, protyle }) => {
       const ids = Array.from(blockElements, b => b.dataset.nodeId || '');
       if (ids.every(Boolean)) add(menu, { ids, mode: 'blocks', notebookId: protyle.notebookId });

@@ -483,6 +483,7 @@
               <option value="inline">{t("内联预览", "Inline")}</option>
               <option value="attachment">{t("下载", "Attachment")}</option>
             </select>
+          </div>
         </div>
         <div class="s3x-field">
           <label class="s3x-label" for="s3x-storage">{t("存储类型", "Storage class")}</label>
@@ -506,6 +507,7 @@
               <option value="AES256">AES256</option>
               <option value="aws:kms">aws:kms</option>
             </select>
+          </div>
         </div>
         <div class="s3x-field s3x-field--top">
           <label class="s3x-label" for="s3x-meta">{t("用户元数据", "User metadata")}</label>

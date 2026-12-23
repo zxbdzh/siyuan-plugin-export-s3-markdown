@@ -20,7 +20,8 @@
 }
 
 /* 宿主已有面板标题和分隔线，首区不再画线，避免相邻两条横线。 */
-.s3x-section:first-child {
+.s3x-section:first-child,
+.s3x-top + .s3x-section {
   padding-top: 0;
   border-top: 0;
 }
@@ -37,9 +38,6 @@
   font-size: 12px;
 }
 
-.s3x-fields {
-  margin: 0;
-}
 
 .s3x-field {
   display: grid;

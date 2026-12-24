@@ -118,11 +118,12 @@ export default class ExportPlugin extends Plugin {
     if (!this.stopped) showMessage(text.innerHTML, 5000, 'error');
   };
 
-  private dialog(title: string, close: () => void, small = false) {
+  // small 用于确认框；large 只给内容较宽的设置页，其余对话框保持原尺寸。
+  private dialog(title: string, close: () => void, size: 'small' | 'medium' | 'large' = 'medium') {
     if (this.stopped) throw new Error(this.t('插件已停用。', 'Plugin disabled.'));
     const dialog = new Dialog({ title, content: '<div class="s3x-host"></div>',
-      width: this.mobile ? '94vw' : small ? 'min(540px, 94vw)' : 'min(790px, 94vw)',
-      height: small ? undefined : 'min(740px, 86vh)',
+      width: this.mobile ? '94vw' : { small: 'min(540px, 94vw)', medium: 'min(790px, 94vw)', large: 'min(1120px, 96vw)' }[size],
+      height: size === 'small' ? undefined : size === 'large' ? 'min(880px, 92vh)' : 'min(740px, 86vh)',
       destroyCallback: () => { this.dialogs.delete(dialog); close(); },
     });
     this.dialogs.add(dialog);
@@ -133,7 +134,7 @@ export default class ExportPlugin extends Plugin {
     let accepted = false;
     const { dialog, target } = this.dialog(title, () => {
       if (!accepted) reject(new Error(this.t('已取消。', 'Cancelled.')));
-    }, true);
+    }, 'small');
     const body = document.createElement('div');
     body.className = 's3x-confirm';
     body.textContent = detail;
@@ -152,7 +153,7 @@ export default class ExportPlugin extends Plugin {
   openSetting() {
     void notebooks().then(books => {
       let panel: Settings;
-      const { target } = this.dialog(this.t('S3 导出设置', 'S3 export settings'), () => panel?.$destroy());
+      const { target } = this.dialog(this.t('S3 导出设置', 'S3 export settings'), () => panel?.$destroy(), 'large');
       panel = new Settings({ target, props: { en: this.en, prefs: this.ctx.prefs,
         actions: settings(this.ctx, books.filter(b => !b.closed && !b.encrypted)) } });
     }).catch(this.report);

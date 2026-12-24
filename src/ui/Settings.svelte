@@ -212,7 +212,7 @@
   }
 </script>
 
-<div class="s3x" on:input={() => { savedNote = saveError = ''; }}>
+<div class="s3x s3x-settings" on:input={() => { savedNote = saveError = ''; }}>
   <div class="s3x-top s3x-actions">
     <button type="button" class="s3x-ghost" style="margin-right:auto" on:click={event => {
       // 窄屏的错误提示会增加吸顶区高度，跳转时给它留出空间。

@@ -298,6 +298,7 @@
 }
 .s3x-host > .s3x { margin: 0 auto; }
 .s3x-host > .s3x-manager { max-width: 1120px; }
+.s3x-host > .s3x-settings { max-width: none; }
 .s3x-form { min-width: 0; border: 0; margin: 0; padding: 0; }
 .s3x-spaced { margin-top: 12px; }
 .s3x-asset { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 8px 0; }

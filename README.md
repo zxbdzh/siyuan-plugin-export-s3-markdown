@@ -40,9 +40,14 @@ Presets cover AWS S3, Alibaba Cloud OSS, Tencent Cloud COS, Cloudflare R2, MinIO
 
 ## bm.md formatting
 
-Choose **bm.md styles** at the top of settings. Pick a platform and compare 16 article themes and 14 code themes. Use **Text & links** for line breaks and footnotes, and **Charts** for Mermaid and infographic options. The local sample approximates the styles without reading your notes, linting or applying custom CSS. Select **Save settings**.
+Choose **bm.md styles** at the top of settings. Compare 16 article themes and 14 code themes offline using thumbnails rendered by bm.md. Adjust line breaks and footnotes under **Text & links**, and Mermaid and infographic styles under **Charts**. Select **Save settings** to keep your changes.
 
-For a single document, choose **bm.md** under **Output**. Check the recipient and themes before confirming. Only then does the plugin send the text, links and formatting options. Linting sends the text to the same service first, then submits the corrected copy for formatting. Nothing is published automatically. Clear the service URL to disable external formatting.
+To see the combined result, check the service URL, select **Enable live preview**, then **Expand** to read the full sample. The plugin sends only the built-in sample and formatting options (including custom CSS) to that service. It never reads notes or attachments for previews. If linting is enabled, the same service lints the sample first. Changes refresh the preview automatically. Stopping the preview, closing settings or editing the service URL cancels pending requests.
+
+Previews are cached in memory only. Offline, return to a previously viewed combination to see it if still cached. Otherwise, retry when connected. Check the styles and charts again after pasting into another editor.
+
+**Exporting a note requires separate confirmation.** For a single document, choose **bm.md** under **Output**. Check the recipient and themes before confirming. Only then does the plugin send the note text, links and formatting options. With linting enabled, the plugin sends the text to the same service for correction before submitting the corrected copy for formatting. Nothing is published automatically. Clear the service URL to disable external formatting.
+
 ## Upgrade and recovery
 
 - Ordinary settings migrate once. Re-enter credentials and review any addresses that contained authorization parameters. For the SiYuan key store, use a named JSON entry containing `accessKeyId`, `secretAccessKey` and optionally `sessionToken`. If the key store is unavailable, use session credentials and re-enter them after restart.

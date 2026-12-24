@@ -42,7 +42,8 @@
 | 其他导出 | 工作空间备份、数据快照、属性视图 CSV 等不属于本文档副本流程。PDF 可作为附件上传，插件不提供打印成 PDF 的入口 |
 | 授权与同步 | 3.2.1 可用会话凭据。密钥库需要宿主提供接口及相应权限。索引通过工作空间按记录保存，不同步会话凭据。加密笔记本不参与批量导出 |
 | [PicList](https://www.piclist.cn/api) | 浏览器发送本地图片表单，验证文件名、类型和内容。没有 S3 队列、分片或对象核对功能。结果未知时需人工查看图床 |
-| bm.md 与外部图片 | 选择外部排版并确认才发送正文。转存仅支持可跨域读取、无授权参数且无需跳转的公开 HTTPS 图片，读取和上传分别确认。未实测第三方服务 |
+| [bm.md](https://bm.md/api/openapi.json) | 官方渲染缩略图随包提供。在线预览默认关闭，开启后只发送内置样文和排版参数。已用样文实测官方校正与排版接口。发送笔记正文需另行确认；未验证自建服务或粘贴到公众号后的效果 |
+| 外部图片 | 转存仅支持可跨域读取、无授权参数且无需跳转的公开 HTTPS 图片，读取和上传分别确认。未实测外部图床 |
 | Docker、移动端 | 用浏览器模拟思源、无 Buffer 的执行环境和窄屏。实际跨域、移动系统剪贴板和下载权限由宿主决定。ZIP、附件读取及核对会占用内存 |
 
 核对源码用的版本为思源 [3.2.1 块读取](https://github.com/siyuan-note/siyuan/blob/v3.2.1/kernel/api/block.go)、[3.9.0 块读取](https://github.com/siyuan-note/siyuan/blob/v3.9.0/kernel/api/block.go)、[3.2.1 导出](https://github.com/siyuan-note/siyuan/blob/v3.2.1/kernel/model/export.go)、[3.9.0 导出](https://github.com/siyuan-note/siyuan/blob/v3.9.0/kernel/model/export.go)和 [3.9.0 插件接口](https://github.com/siyuan-note/siyuan/blob/v3.9.0/app/src/plugin/index.ts)。其他版本以宿主实际返回和权限为准。

@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 import JSZip from 'jszip';
-import { cleanBase } from '../config.ts';
+import { bmSettings, validateBm } from '../config.ts';
 import { archive, safeName } from './archive.ts';
 import { renderHtml } from './markdown.ts';
 import { rewritten, type Group } from './plan.ts';
@@ -42,9 +42,8 @@ export async function copy(text: string, html = false) {
 }
 
 async function typeset(markdown: string, bm: Preferences['bm'], check: () => void) {
-  const { url, enableLint, ...options } = bm;
-  const base = cleanBase(url);
-  if (!base) throw new Error('排版地址无效 / Invalid typesetting URL.');
+  validateBm(bm);
+  const { url: base, enableLint, ...options } = bmSettings(bm);
   async function post(action: string, body: object) {
     check();
     const r = await fetch(base + '/markdown/' + action, { method: 'POST', credentials: 'omit', redirect: 'error',
@@ -58,9 +57,32 @@ async function typeset(markdown: string, bm: Preferences['bm'], check: () => voi
   }
   if (enableLint) markdown = await post('lint', { markdown });
   const result = await post('render', { markdown, ...options });
+  // 旧自建服务可能转义整段 HTML。新版直接返回 HTML，再解码会吞掉代码示例中的标签。
+  if (!/^\s*&lt;/i.test(result)) return result;
   const field = document.createElement('textarea');
   field.innerHTML = result;
   return field.value;
+}
+
+function safeHtml(raw: string, bm?: Preferences['bm']) {
+  // 仅外部排版需要静态 SVG 图表。继续禁止脚本、外嵌文档、SVG 动画和外部图像引用。
+  const fragment = DOMPurify.sanitize(raw, {
+    USE_PROFILES: { html: true, svg: !!bm }, RETURN_DOM_FRAGMENT: true,
+    FORBID_TAGS: ['style', 'form', 'input', 'button', 'foreignObject', 'image', 'animateColor', 'animateMotion', 'animateTransform'],
+  });
+  // 清理器默认移除 target；只给外部网页链接恢复固定的新窗口行为。
+  if (bm?.openLinksInNewWindow) {
+    for (const link of fragment.querySelectorAll('a[href]')) {
+      if (link instanceof HTMLAnchorElement && /^https?:\/\//i.test(link.getAttribute('href')!)) {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
+    }
+  }
+  // 在惰性模板中序列化，不让远程图片在导出时就开始加载。
+  const wrapper = document.createElement('template');
+  wrapper.content.append(fragment);
+  return wrapper.innerHTML;
 }
 
 export async function product(groups: Group[], format: Format, scheme: Scheme, bm: Preferences['bm'], check: () => void, cloud = false) {
@@ -83,7 +105,7 @@ export async function product(groups: Group[], format: Format, scheme: Scheme, b
   if (format === 'md') return { name: name + '.md', file: new Blob([docs[0].markdown], { type: 'text/markdown' }) };
   if (format === 'html' || format === 'bm') {
     const raw = format === 'bm' ? await typeset(docs[0].markdown, bm, check) : renderHtml(docs[0].markdown, scheme.style === 'article');
-    const html = DOMPurify.sanitize(raw, { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'form', 'input', 'button'] });
+    const html = safeHtml(raw, format === 'bm' ? bm : undefined);
     return { name: name + '.html', file: new Blob(['<!doctype html><meta charset="utf-8">', html], { type: 'text/html' }) };
   }
   if (format === 'assets' || format === 'docx' || !Object.hasOwn(conversions, format)) throw new Error('不支持的格式 / Unsupported format.');

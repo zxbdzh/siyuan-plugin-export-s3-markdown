@@ -74,6 +74,59 @@ test('损坏的思源配置不回显响应内容，也不按首次使用覆盖�
   assert.equal(writes, 0);
 });
 
+test('bm.md 兼容旧版和已升级配置：只替换官方失效值，不改自建地址或主题', async () => {
+  const store = memory();
+  store.values.set('bmmd-config.json', { platform: 'zhihu', markdownStyle: 'ayu-light', codeTheme: 'catppuccin-mocha', customCss: '#bm-md p {color: navy}' });
+  const first = (await loadSettings(store)).prefs;
+  assert.deepEqual(first.bm, {
+    url: 'https://bm.md/api', platform: 'html', markdownStyle: 'kami', codeTheme: 'catppuccin-mocha',
+    customCss: '#bm-md p {color: navy}', enableLint: false, enableFootnoteLinks: true, openLinksInNewWindow: true,
+    footnoteLabel: 'Footnotes', referenceTitle: 'References', breaks: false, mermaidTheme: '',
+    infographicTheme: 'default', infographicPalette: 'antv',
+  });
+  const oldBm = { url: 'https://BM.md/api/', platform: 'wechat', markdownStyle: 'blueprint', codeTheme: 'catppuccin-mocha' };
+  const saved = { version: 2, prefs: { ...first, bm: oldBm } };
+  await store.write(SETTINGS, saved);
+  const next = (await loadSettings(store)).prefs.bm;
+  assert.deepEqual(next, { ...first.bm, ...oldBm, url: 'https://bm.md/api', customCss: '' });
+  assert.deepEqual(store.values.get(SETTINGS), saved, '读取 v2 时不应覆盖配置');
+  Object.assign(oldBm, { platform: 'juejin', markdownStyle: 'retired', codeTheme: 'old' });
+  await store.write(SETTINGS, saved);
+  const fallback = (await loadSettings(store)).prefs.bm;
+  assert.deepEqual([fallback.platform, fallback.markdownStyle, fallback.codeTheme], ['html', 'kami', 'kimbie-light']);
+  oldBm.url = 'https://typeset.example.test/api';
+  await store.write(SETTINGS, saved);
+  const custom = (await loadSettings(store)).prefs.bm;
+  assert.deepEqual(custom, { ...first.bm, ...oldBm, customCss: '' });
+});
+
+test('bm.md 只把校正后的正文和允许的排版参数发给确认的服务，校正后仍复查授权', async t => {
+  const { prefs } = await loadSettings(memory());
+  const bm = { ...prefs.bm, enableLint: true, breaks: true, platform: 'wechat', markdownStyle: 'blueprint',
+    codeTheme: 'catppuccin-mocha', mermaidTheme: 'dark', infographicTheme: 'hand-drawn', infographicPalette: 'spectral' };
+  const sent: {url: string; body: object}[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    sent.push({ url, body: JSON.parse(String(init.body)) });
+    return url.endsWith('/lint') ? Response.json({ result: '校正稿' }) : new Response('', { status: 400 });
+  });
+  const run = (check: () => void, url = bm.url) => product([{ docs: [{ ...source, markdown: '原稿' }], assets: [] }], 'bm',
+    prefs.schemes[0], Object.assign({ ...bm, url }, { privateField: '不应外发' }), check);
+  await assert.rejects(run(() => {}), /排版失败/);
+  assert.deepEqual(sent, [
+    { url: 'https://bm.md/api/markdown/lint', body: { markdown: '原稿' } },
+    { url: 'https://bm.md/api/markdown/render', body: { markdown: '校正稿', markdownStyle: 'blueprint', codeTheme: 'catppuccin-mocha',
+      platform: 'wechat', enableFootnoteLinks: true, openLinksInNewWindow: true, footnoteLabel: 'Footnotes', referenceTitle: 'References',
+      customCss: '', breaks: true, mermaidTheme: 'dark', infographicTheme: 'hand-drawn', infographicPalette: 'spectral' } },
+  ]);
+  sent.length = 0;
+  await assert.rejects(run(() => { if (sent.length) throw Error('已取消'); }, 'https://local.example.test/v2/'), /已取消/);
+  assert.deepEqual(sent, [{ url: 'https://local.example.test/v2/markdown/lint', body: { markdown: '原稿' } }]);
+  await assert.rejects(run(() => {}, ''), /排版地址无效/);
+  const limited = { ...bm, referenceTitle: '长'.repeat(51) };
+  await assert.rejects(product([{ docs: [source], assets: [] }], 'bm', prefs.schemes[0], limited, () => {}), /50/);
+  assert.equal(sent.length, 1);
+});
+
 test('外部排版响应损坏时不把正文片段带入错误提示', async t => {
   const { prefs } = await loadSettings(memory());
   t.mock.method(globalThis, 'fetch', async () => new Response('PRIVATE-TEXT: invalid JSON'));

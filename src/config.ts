@@ -1,4 +1,5 @@
 import { validateTarget } from './storage/s3.ts';
+import { bmDefaults, highlights, papers, type BmSettings } from './bm.ts';
 import type { Credentials, Target } from './storage/types.ts';
 import type { Preferences, Scheme } from './ui/types.ts';
 
@@ -22,9 +23,6 @@ export function newScheme(): Scheme {
     title: false, numbering: false, frontMatter: false, refs: 'link', embeds: 'link', naming: '{date}/{id}', style: 'plain' };
 }
 
-const defaults = { url: 'https://bm.md/api', platform: 'html', enableLint: false, enableFootnoteLinks: true,
-  footnoteLabel: 'Footnotes', openLinksInNewWindow: true, referenceTitle: 'References', markdownStyle: 'ayu-light',
-  codeTheme: 'kimbie-light', customCss: '' };
 
 export function cleanBase(value: string) {
   try {
@@ -50,6 +48,32 @@ function legacy(v: unknown): Legacy {
   return v as Legacy;
 }
 
+// 只接收排版参数；不能把损坏或留空的自建地址回退到公共服务。
+export function bmSettings(input: Legacy): BmSettings {
+  const bm = { ...bmDefaults };
+  for (const [key, value] of Object.entries(bmDefaults)) {
+    if (typeof input[key] === typeof value) Object.assign(bm, { [key]: input[key] });
+  }
+  bm.url = cleanBase(text(input.url));
+  if (bm.url === bmDefaults.url) {
+    if (!['html', 'wechat'].includes(bm.platform)) bm.platform = bmDefaults.platform;
+    if (!Object.hasOwn(papers, bm.markdownStyle)) bm.markdownStyle = bmDefaults.markdownStyle;
+    if (!Object.hasOwn(highlights, bm.codeTheme)) bm.codeTheme = bmDefaults.codeTheme;
+    if (!['', 'dark'].includes(bm.mermaidTheme)) bm.mermaidTheme = bmDefaults.mermaidTheme;
+    if (!['default', 'dark', 'hand-drawn'].includes(bm.infographicTheme)) bm.infographicTheme = bmDefaults.infographicTheme;
+    if (!['antv', 'spectral'].includes(bm.infographicPalette)) bm.infographicPalette = bmDefaults.infographicPalette;
+  }
+  return bm;
+}
+
+export function validateBm(bm: BmSettings) {
+  const base = cleanBase(bm.url);
+  if (!base) throw new Error('排版地址无效，请检查设置（不含授权、查询或片段）。 / Check the typesetting URL.');
+  if (base !== bmDefaults.url) return;
+  if (bm.referenceTitle.length > 50 || bm.footnoteLabel.length > 50 || bm.customCss.length > 50_000) {
+    throw new Error('脚注与引用标题各限 50 字符，CSS 限 50000 字符。 / Titles: 50 characters each. CSS: 50,000.');
+  }
+}
 const oldFiles = ['s3-config.json', 'piclist-config.json', 'upload-method.json', 'bmmd-config.json'];
 export async function loadSettings(store: DataStore): Promise<{ prefs: Preferences; legacy: boolean }> {
   const existing = await store.read(SETTINGS);
@@ -61,6 +85,8 @@ export async function loadSettings(store: DataStore): Promise<{ prefs: Preferenc
     if (data.version !== 2 || !data.prefs?.schemes?.length || !Array.isArray(data.prefs.targets)) {
       throw new Error('设置版本不兼容，已停止迁移。');
     }
+    // 已迁移的工作空间也可能是旧版字段；只更新内存，保存设置时才写回。
+    data.prefs.bm = bmSettings(data.prefs.bm ?? {});
     return { prefs: data.prefs, legacy: residue };
   }
   const targets: Target[] = [];
@@ -79,9 +105,8 @@ export async function loadSettings(store: DataStore): Promise<{ prefs: Preferenc
   if (!targets.length) targets.push(newTarget());
   if (!schemes.length) schemes.push(newScheme());
   const i = method.uploadMethod === 'piclist' ? Math.max(0, targets.findIndex(t => t.provider === 'piclist')) : 0;
-  const options = Object.fromEntries(Object.entries(defaults).map(([k, v]) => [k,
-    k === 'url' ? (bm.url || bm.apiUrl ? cleanBase(text(bm.url || bm.apiUrl)) : v) : typeof bm[k] === typeof v ? bm[k] : v]));
-  const prefs = { targets, schemes, defaultTarget: targets[i].id, defaultScheme: schemes[i].id, notebooks: {}, bm: { ...defaults, ...options } };
+  const url = bm.url ?? bm.apiUrl ?? bmDefaults.url;
+  const prefs = { targets, schemes, defaultTarget: targets[i].id, defaultScheme: schemes[i].id, notebooks: {}, bm: bmSettings({ ...bm, url }) };
   await store.write(SETTINGS, { version: 2, prefs });
   return { prefs, legacy: residue };
 }
@@ -107,7 +132,7 @@ export function validate(t: Target) {
 export function validateSettings(p: Preferences) {
   if (!p.schemes.length || !p.schemes.some(s => s.id === p.defaultScheme)) throw new Error('请选择默认导出方案。');
   if (p.targets.length && !p.targets.some(t => t.id === p.defaultTarget)) throw new Error('请选择默认存储目标。');
-  if (p.bm.url && !cleanBase(p.bm.url)) throw new Error('排版地址不能包含授权、查询或片段。');
+  if (p.bm.url) validateBm(p.bm);
   for (const t of p.targets) {
     if (!t.name.trim()) throw new Error('请填写目标名称。');
     if (t.endpoint || t.bucket || t.publicBase) validate(t);

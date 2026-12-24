@@ -6,7 +6,7 @@
   import type { DocumentCopy } from '../export/markdown.ts';
   import { download, copy, product, conversions, type Format, type Confirm } from '../export/deliver.ts';
   import { kernel } from '../host.ts';
-  import { destination as describe } from '../config.ts';
+  import { destination as describe, validateBm } from '../config.ts';
 
   export let prefs: Preferences;
   export let sources: Source[];
@@ -105,6 +105,8 @@
       check();
       await checkAccess(sources);
       check();
+      // 先检查排版配置，避免不可交付的任务提前上传附件。
+      if (format === 'bm') validateBm(prefs.bm);
       const names = docs.map(d => d.title).join('\n');
       if (!managed) {
         if (!native || docs.length !== 1) throw new Error(t('只支持单篇完整文档。', 'One complete document only.'));
@@ -142,7 +144,7 @@
         await send(g);
       }
       check();
-      if (format === 'bm') await approve(t('发送正文到排版服务？', 'Send body to typesetter?'), prefs.bm.url + ' · ' + prefs.bm.platform + '\n' + names + '\n' +
+      if (format === 'bm') await approve(t('发送正文到排版服务？', 'Send body to typesetter?'), prefs.bm.url + ' · ' + [prefs.bm.platform, prefs.bm.markdownStyle, prefs.bm.codeTheme].join(' · ') + '\n' + names + '\n' +
         t('包含所选正文、链接、方案前后缀及排版配置，不投稿。', 'Includes text, links, prefix, suffix and style settings. Does not publish.'));
       if (format !== 'assets') {
         const local = await product(groups, format, scheme, prefs.bm, check);

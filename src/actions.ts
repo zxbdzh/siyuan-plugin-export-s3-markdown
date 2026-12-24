@@ -1,4 +1,4 @@
-import { binding, clearLegacy, destination, newScheme, newTarget, SETTINGS, validate, validateSettings, type Vault, type DataStore } from './config.ts';
+import { binding, bmSettings, clearLegacy, destination, newScheme, newTarget, SETTINGS, validate, validateSettings, type Vault, type DataStore } from './config.ts';
 import { accessUrl, createStorage, presets } from './storage/s3.ts';
 import { objectKey, scope, type Transfers } from './storage/transfers.ts';
 import type { Credentials, Storage, Target } from './storage/types.ts';
@@ -68,6 +68,7 @@ export function settings(ctx: Context, notebooks: SettingsActions['notebooks']):
     async save(prefs, session) {
       if (ctx.prefs !== original) throw new Error(t('设置已经变更，请重新打开。', 'Settings changed. Reopen this panel.'));
       validateSettings(prefs);
+      prefs.bm = bmSettings(prefs.bm);
       const next = new Map<string, Credentials>();
       for (const dest of prefs.targets) {
         const key = binding(dest);

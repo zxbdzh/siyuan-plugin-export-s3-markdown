@@ -1,4 +1,5 @@
 import type { Credentials, Preset, Target } from '../storage/types.ts';
+import type { BmSettings } from '../bm.ts';
 
 export interface Scheme {
   id: string;
@@ -23,11 +24,7 @@ export interface Preferences {
   defaultTarget: string;
   defaultScheme: string;
   notebooks: Record<string, string>;
-  bm: {
-    url: string; platform: string; enableLint: boolean; enableFootnoteLinks: boolean;
-    footnoteLabel: string; openLinksInNewWindow: boolean; referenceTitle: string;
-    markdownStyle: string; codeTheme: string; customCss: string;
-  };
+  bm: BmSettings;
 }
 
 export interface Resource {

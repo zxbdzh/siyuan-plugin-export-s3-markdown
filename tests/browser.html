@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; frame-src 'self'; connect-src 'none'">
 <title>S3 · 离线入口验收</title>
 <link rel="stylesheet" href="../dist/index.css">
 <style>
@@ -44,7 +44,7 @@ const data = new Map([
   ['s3-config.json', {bucket:'photos', endpoint:'https://store.example.test', customDomain:'https://cdn.example.test/blog', mdPrefix:'文章开头', mdSuffix:'文章结尾', accessKey:'OLD-FIXTURE'}],
   ['piclist-config.json', {piclistServerUrl:'https://pictures.example.test'}]
 ]);
-const qa = window.qa = { outbound:[], reads:[], puts:[], copies:[], data, original, protyle, events:new Map(), commands:[], pic:[], notes:[] };
+const qa = window.s3qa = { outbound:[], reads:[], puts:[], copies:[], data, original, protyle, events:new Map(), commands:[], pic:[], notes:[] };
 const $ = s => document.querySelector(s);
 const status = text => { $('output').textContent = text; qa.notes.push(text); };
 window.onerror = msg => status(String(msg));
@@ -80,6 +80,14 @@ window.fetch = async (url, init) => {
   if (String(url).startsWith('/assets/')) return new Response(url.endsWith('.png') ? cover : manual);
   if (params.has('bm') && url === 'https://bm.md/api/markdown/render') {
     qa.render = JSON.parse(init.body);
+    if (qa.render.markdown.startsWith('# ')) {
+      const theme = qa.render.markdownStyle;
+      if (qa.offline) throw new TypeError('offline');
+      if (qa.hold) await new Promise(resolve => { qa.release = resolve; qa.held = init.signal; });
+      return Response.json({result:'<section id="bm-md"><h1>' + theme + '</h1>' +
+        '<p>Sample<br>line</p><img src="shore.svg"><img src="https://example.test/extra.png"><a href="https://example.test/">link</a>' +
+        '<iframe></iframe><svg><foreignObject width="100" height="40"><span>Egret</span></foreignObject></svg></section>'});
+    }
     // 模拟排版服务已内联的静态图表、代码示例和外链，禁止真实联网。
     return Response.json({result: '<section id="bm-md"><code>&lt;tag&gt;</code><a href="https://example.test/">link</a>' +
       '<figure><svg viewBox="0 0 60 20"><rect width="60" height="20"/><text x="0" y="15">SVG</text></svg></figure></section>'});
@@ -313,7 +321,7 @@ qa.smoke = async () => {
     await tab(2);
     $('.options input[type=checkbox]').click();
     await Promise.resolve();
-    assert($('article p br'), '样文没有保留软换行');
+    assert($('.options input[type=checkbox]').checked && $('.preview[data-state=off] .stills'), '尚未授权就启动在线预览或丢失主题截图');
     await tab(3);
     for (const [i, value] of ['dark', 'hand-drawn', 'spectral'].entries()) await select('.options label:nth-of-type(' + (i + 1) + ') select', value);
     $('.s3x-top .s3x-btn').click();
@@ -339,6 +347,67 @@ qa.smoke = async () => {
     const link = output.content.querySelector('a');
     assert(output.content.querySelector('svg rect') && output.content.querySelector('svg text')?.textContent === 'SVG' &&
       output.content.querySelector('code')?.textContent === '<tag>' && link?.target === '_blank' && link.relList.contains('noopener'), '图表、代码或外链在复制时丢失');
+
+    const before = qa.outbound.length, reads = qa.reads.length;
+    $('#settings').click();
+    const enable = await wait('#s3x-bm-online');
+    const frame = '.preview > iframe';
+    assert(enable.getAttribute('aria-pressed') === 'false', '重开设置不应自动联网');
+    enable.click();
+    const view = await wait(frame);
+    assert(qa.outbound.length === before + 1 && qa.reads.length === reads && qa.render.breaks &&
+      qa.render.markdown.includes('```mermaid') && !qa.render.markdown.includes('assets/'), '预览读取笔记或使用了错误样文');
+    assert(view.getAttribute('sandbox') === '' && view.srcdoc.includes("default-src 'none'") && view.srcdoc.includes('data:image/svg+xml') &&
+      view.srcdoc.includes('>Egret</text>') && !/example.test|foreignObject|<iframe/i.test(view.srcdoc), '预览隔离或信息图标签不正确');
+    $('.caption button').click();
+    assert((await wait('.preview dialog[open] iframe')).srcdoc === view.srcdoc, '放大时内容不一致');
+    $('.preview dialog button').click();
+    const pick = id => $('.gallery input[value="' + id + '"]').click();
+    qa.offline = true;
+    pick('retro');
+    await wait('.preview[data-state=error] [role=alert]');
+    assert(!$(frame), '请求失败后仍显示旧样文');
+    pick('blueprint');
+    await wait('.preview[data-state=cached] iframe');
+    assert(qa.outbound.length === before + 2 && $(frame).srcdoc === view.srcdoc, '断网切回相同设置未使用缓存');
+    qa.offline = false;
+    const holdRetro = async () => {
+      qa.hold = true;
+      qa.release = undefined;
+      pick('retro');
+      const end = performance.now() + 3000;
+      while (!qa.release && performance.now() < end) await new Promise(resolve => setTimeout(resolve, 20));
+      qa.hold = false;
+      assert(qa.release && qa.held && !qa.held.aborted, '请求未发出或错误结果被缓存');
+    };
+    await holdRetro();
+    pick('blueprint');
+    await wait('.preview[data-state=cached] iframe');
+    qa.release();
+    assert(qa.held.aborted, '切换时未取消之前的请求');
+    const css = $('textarea[aria-label=CSS]');
+    css.value = '#bm-md h1 { color: teal; }';
+    css.dispatchEvent(new Event('input', { bubbles:true }));
+    await wait('.preview[data-state=ready] iframe');
+    assert(qa.render.customCss === css.value && $(frame).srcdoc.includes('blueprint') && qa.outbound.length === before + 4, 'CSS 未参与预览、旧响应覆盖新结果或重复请求');
+    await holdRetro();
+    enable.click();
+    await wait('.preview[data-state=off] .stills');
+    qa.release();
+    assert(qa.held.aborted && !$(frame), '关闭预览未中止请求');
+    pick('blueprint');
+    await wait('.preview[data-state=cached] iframe');
+    assert(enable.getAttribute('aria-pressed') === 'false', '查看缓存时重新开启了在线预览');
+    enable.click();
+    await holdRetro();
+    const address = $('#s3x-bm-url');
+    address.value = 'https://other.example.test/api';
+    address.dispatchEvent(new Event('input', { bubbles:true }));
+    await wait('.preview[data-state=off]');
+    qa.release();
+    assert(qa.held.aborted && !$(frame) && enable.getAttribute('aria-pressed') === 'false', '变更接收方后沿用了旧请求、授权或缓存');
+    close();
+    assert(qa.reads.length === reads && qa.copies.length === 5 && qa.outbound.length === before + 6, '样文预览影响正文、剪贴板或发送给了新地址');
   }
   status('PASS');
 };
@@ -346,8 +415,8 @@ qa.smoke = async () => {
 </script>
 <script src="../dist/index.js"></script>
 <script>
-window.qa.boot().then(() => {
-  if (new URLSearchParams(location.search).has('smoke')) return window.qa.smoke();
+window.s3qa.boot().then(() => {
+  if (new URLSearchParams(location.search).has('smoke')) return window.s3qa.smoke();
 }).catch(error => { document.querySelector('output').textContent = 'FAIL · ' + error.message; });
 </script>
 </body></html>

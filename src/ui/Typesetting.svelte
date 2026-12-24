@@ -1,6 +1,7 @@
 <script lang="ts">
   import { bmDefaults, highlights, papers, type BmSettings } from '../bm.ts';
   import { bmSettings, cleanBase, uid } from '../config.ts';
+  import BmPreview from './BmPreview.svelte';
 
   export let bm: BmSettings;
   export let en: boolean;
@@ -11,11 +12,14 @@
   $: base = cleanBase(bm.url);
   $: custom = !!base && base !== bmDefaults.url;
   $: wechat = !custom && bm.platform === 'wechat';
-  $: paper = Object.hasOwn(papers, bm.markdownStyle) ? papers[bm.markdownStyle] : null;
-  $: code = Object.hasOwn(highlights, bm.codeTheme) ? highlights[bm.codeTheme] : null;
-  $: sheet = paper ?? papers[bmDefaults.markdownStyle];
-  $: ink = code ?? highlights[bmDefaults.codeTheme];
-  $: palette = bm.infographicPalette === 'spectral' ? ['#d53e4f', '#fdae61', '#3288bd'] : ['#1783ff', '#00b894', '#9364e6'];
+  $: paper = Object.keys(papers).indexOf(bm.markdownStyle);
+  $: code = Object.keys(highlights).indexOf(bm.codeTheme);
+  $: names = [paper < 0 ? bm.markdownStyle : papers[bm.markdownStyle], code < 0 ? bm.codeTheme : highlights[bm.codeTheme]];
+
+  function tile(index: number, syntax: boolean) {
+    const columns = syntax ? 2 : 4, rows = syntax ? 7 : 4;
+    return `${index % columns * 100 / (columns - 1)}% ${Math.floor(index / columns) * 100 / (rows - 1)}%`;
+  }
 
   function changeService() {
     // 仅在地址编辑完、切回官方服务时替换不支持的值；不要随每次输入重写自建地址。
@@ -23,8 +27,8 @@
   }
 </script>
 
-<p class="s3x-help">{t('样文在本机预览。只有在导出时选用 bm.md 并确认，才会向以下地址发送正文和排版设置。',
-  'The sample stays on this device. Text and styles go to this service only after you choose bm.md and confirm the export.')}</p>
+<p class="s3x-help">{t('缩略图来自 bm.md 官方样文。在线预览只用内置示例，导出笔记时仍需单独确认。',
+  'Thumbnails use official bm.md output. Live preview uses a built-in example. Exporting a note still requires confirmation.')}</p>
 <label class="s3x-field">{t('服务地址', 'Service URL')}
   <span>
     <input class="s3x-input" id="s3x-bm-url" type="url" spellcheck="false" placeholder={bmDefaults.url} bind:value={bm.url} on:change={changeService} />
@@ -59,26 +63,14 @@
       {/if}
       {#key page}
         <fieldset class="gallery" class:syntax={page === 1} aria-label={sections[page]}>
-          {#if page === 0}
-            {#each Object.entries(papers) as [id, theme]}
-              <label class="choice">
-                <input type="radio" name={group} value={id} checked={bm.markdownStyle === id} on:change={() => bm.markdownStyle = id} />
-                <span class="mini" aria-hidden="true" style:background={theme[1]} style:color={theme[2]}>
-                  <strong style={theme[4]}>Aa</strong>
-                  <i></i><i style:color={theme[3]}></i>
-                </span>
-                <span>{theme[0]}</span>
-              </label>
-            {/each}
-          {:else}
-            {#each Object.entries(highlights) as [id, theme]}
-              <label class="choice">
-                <input type="radio" name={group} value={id} checked={bm.codeTheme === id} on:change={() => bm.codeTheme = id} />
-                <span class="snippet" aria-hidden="true" style:background={theme[1]} style:color={theme[2]}><b style:color={theme[3]}>let</b> x = <span style:color={theme[4]}>"Aa"</span>;</span>
-                <span>{theme[0]}</span>
-              </label>
-            {/each}
-          {/if}
+          {#each Object.entries(page === 0 ? papers : highlights) as [id, name], i}
+            <label class="choice">
+              <input type="radio" name={group} value={id} checked={(page === 0 ? bm.markdownStyle : bm.codeTheme) === id}
+                on:change={() => { if (page === 0) bm.markdownStyle = id; else bm.codeTheme = id; }} />
+              <span class="tile" class:snippet={page === 1} aria-hidden="true" style:background-position={tile(i, page === 1)}></span>
+              <span>{name}</span>
+            </label>
+          {/each}
         </fieldset>
       {/key}
     {:else if page === 2}
@@ -118,26 +110,16 @@
       </div>
     {/if}
   </div>
-  <div class="preview">
-    <div class="caption">{t('本地样文', 'Local sample')}<span class="s3x-muted">{sheet[0]} · {ink[0]}</span></div>
-    <!-- 样文只使用内置样式，不向思源页面注入用户的 CSS 或远端 HTML。 -->
-    <article style:background={sheet[1]} style:color={sheet[2]}>
-      <h3 style={sheet[4]}>{t('海岸观鸟笔记', 'Birds by the shore')}</h3>
-      <p>{t('清晨六点，潮水退去。', 'At six the tide went out.')}{#if bm.breaks}<br />{:else}{t('', ' ')}{/if}{t('对照', 'With the ')}<u style:color={sheet[3]}>{t('图鉴', 'field guide')}</u>{#if wechat || bm.enableFootnoteLinks}<sup>[1]</sup>{/if}{t('，认出了三种水鸟。', ', we spotted three species.')}</p>
-      <div class="snippet" style:background={ink[1]} style:color={ink[2]}><b style:color={ink[3]}>const</b> bird = <span style:color={ink[4]}>"Egret"</span>;</div>
-      <div class="flow" class:dark={bm.mermaidTheme === 'dark'}><span>{t('退潮', 'Low tide')}</span>→<span>{t('觅食', 'Feeding')}</span></div>
-      <div class="bars" class:dark={bm.infographicTheme === 'dark'} class:sketch={bm.infographicTheme === 'hand-drawn'}>
-        {#each [8, 5, 3] as count, i}
-          <span>{[t('白鹭', 'Egret'), t('燕鸥', 'Tern'), t('沙鸻', 'Plover')][i]}</span>
-          <i style:background={palette[i]} style:width={count * 12 + '%'}></i><span>{count}</span>
-        {/each}
+  <BmPreview {bm} {en} themes={names.join(' · ')}>
+    {#if paper >= 0 && code >= 0}
+      <div class="stills" aria-hidden="true">
+        <div class="tile" style:background-position={tile(paper, false)}></div>
+        <div class="tile snippet" style:background-position={tile(code, true)}></div>
       </div>
-      <footer><strong>{bm.footnoteLabel}</strong> {t('清晨记录，单位为只。', 'Morning counts.')}
-        {#if wechat || bm.enableFootnoteLinks}<br /><strong>{bm.referenceTitle}</strong> [1] {t('图鉴', 'Field guide')}: example.org{/if}
-      </footer>
-    </article>
-    <p class="s3x-help">{!paper || !code ? t('自建主题无法离线预览，暂用默认样式示意。', 'An unknown theme uses the default sample style.') : t('样式仅供参考，不执行校正和自定义 CSS。', 'Approximation only, without linting or custom CSS.')}</p>
-  </div>
+    {:else}
+      <p class="s3x-help">{t('自建主题没有内置截图。开启在线预览查看排版。', 'This custom theme has no thumbnail. Enable live preview to see it.')}</p>
+    {/if}
+  </BmPreview>
 </div>
 <details class="s3x-adv">
   <summary>{t('自定义 CSS', 'Custom CSS')}{bm.customCss ? t(' · 已填写', ' · In use') : ''}</summary>
@@ -155,8 +137,7 @@
     gap: 20px;
     margin: 12px 0 16px;
   }
-  .switcher, .caption { display: flex; align-items: center; min-height: 36px; margin-bottom: 12px; }
-  .switcher { border-bottom: 1px solid var(--line); gap: 16px; }
+  .switcher { display: flex; align-items: center; min-height: 36px; margin-bottom: 12px; border-bottom: 1px solid var(--line); gap: 16px; }
   .switcher button {
     border: 0; padding: 0 2px; margin-bottom: -1px; height: 36px; font: inherit;
     color: var(--b3-theme-on-surface-light, #5c5c56); background: none; cursor: pointer;
@@ -184,32 +165,16 @@
     content: ''; position: absolute; top: -1px; right: -1px; width: 8px; height: 8px;
     background: var(--primary); border: 2px solid var(--b3-theme-background, white); border-radius: 50%;
   }
-  .mini, .choice .snippet { border-radius: var(--radius) var(--radius) 0 0; }
-  .mini { height: 56px; display: grid; align-content: center; gap: 4px; padding: 0 12px; text-align: left; }
-  .mini strong { font-size: 16px; line-height: 20px; }
-  .mini i { height: 2px; background: currentColor; opacity: .45; }
-  .mini i:last-child { width: 65%; opacity: .85; }
-  .snippet { font: 13px/18px 'Cascadia Mono', ui-monospace, monospace; padding: 8px 12px; border-radius: var(--radius); }
-  .choice .snippet { padding: 4px; }
+  .tile { display: block; aspect-ratio: 320/232; background: url('./bm-article.webp') no-repeat; background-size: 400% 400%; }
+  .tile.snippet { aspect-ratio: 210/44; background-image: url('./bm-code.webp'); background-size: 200% 700%; }
+  .choice .tile { border-radius: var(--radius) var(--radius) 0 0; }
+  .stills { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .stills .snippet { border-top: 1px solid var(--line); }
   .custom, .options label { display: grid; align-items: center; gap: 0 8px; grid-template-columns: auto 1fr; margin-bottom: 12px; cursor: pointer; }
   .options input[type=checkbox] { margin: 0; width: 16px; height: 16px; accent-color: var(--primary); }
   .options label .s3x-help { grid-column: 2; }
   .options .row { grid-template-columns: 96px minmax(0, 1fr); margin-bottom: 8px; }
   .options p { margin-bottom: 16px; }
-  .caption { font-weight: 600; justify-content: space-between; gap: 8px; white-space: nowrap; }
-  .caption span { font-size: 12px; font-weight: 400; text-align: right; white-space: normal; }
-  article { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; line-height: 1.7; overflow-wrap: anywhere; }
-  article h3 { font-size: 18px; line-height: 1.6; margin: 0; }
-  article p { margin: 12px 0; }
-  article sup { font-size: 10px; line-height: 0; }
-  .flow, .bars { font-size: 12px; background: #fff; color: #293653; border-radius: 4px; padding: 8px 12px; margin-top: 10px; }
-  .flow { display: flex; justify-content: center; align-items: center; gap: 8px; }
-  .flow span { text-align: center; padding: 1px 8px; border: 1px solid; border-radius: 4px; }
-  .bars { display: grid; grid-template-columns: auto 1fr auto; gap: 0 8px; align-items: center; }
-  .bars i { height: 7px; }
-  .bars.sketch i { border: 1px dashed; border-radius: 50% 4px 40% 2px; transform: rotate(-1deg); }
-  .dark { background: #1c2331; color: #d9e2f1; }
-  footer { margin-top: 12px; font-size: 12px; }
   summary { padding: 4px 0; }
   textarea { margin-top: 8px; font-family: ui-monospace, monospace; }
   @container (max-width: 685px) {
@@ -222,7 +187,6 @@
     .gallery { max-height: 270px; }
     .switcher button, .options label, summary, .s3x-select, .s3x-input { min-height: 44px; }
     .options label { margin-bottom: 8px; }
-    .choice, .caption span { font-size: 13px; }
-    .caption { margin-bottom: 4px; }
+    .choice { font-size: 13px; }
   }
 </style>

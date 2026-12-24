@@ -41,12 +41,12 @@ export async function copy(text: string, html = false) {
   } finally { field.remove(); }
 }
 
-async function typeset(markdown: string, bm: Preferences['bm'], check: () => void) {
+export async function typeset(markdown: string, bm: Preferences['bm'], check: () => void, signal?: AbortSignal) {
   validateBm(bm);
   const { url: base, enableLint, ...options } = bmSettings(bm);
   async function post(action: string, body: object) {
     check();
-    const r = await fetch(base + '/markdown/' + action, { method: 'POST', credentials: 'omit', redirect: 'error',
+    const r = await fetch(base + '/markdown/' + action, { method: 'POST', signal, credentials: 'omit', redirect: 'error',
       referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (r.ok) {
       // 服务可能原样回显正文，禁止把解析器的响应片段带入提示。
@@ -64,13 +64,48 @@ async function typeset(markdown: string, bm: Preferences['bm'], check: () => voi
   return field.value;
 }
 
-function safeHtml(raw: string, bm?: Preferences['bm']) {
+// bm.md 信息图把标签放在 foreignObject 中。只取纯文字和位置，仍不放行 SVG 内嵌 HTML。
+function staticLabels(raw: string) {
+  if (!/<foreignObject\b/i.test(raw)) return raw;
+  const source = document.createElement('template');
+  source.innerHTML = raw;
+  for (const box of source.content.querySelectorAll('svg foreignObject')) {
+    const label = box.firstElementChild;
+    if (!(label instanceof HTMLSpanElement) || label.childElementCount || !label.textContent) continue;
+    const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(k => Number(box.getAttribute(k)));
+    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) continue;
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    const { color, fontSize, fontWeight, alignItems } = label.style;
+    const halfLine = (parseFloat(fontSize) || 14) * 0.7;
+    const middle = alignItems === 'flex-end' ? h - halfLine : alignItems === 'flex-start' ? halfLine : h / 2;
+    text.setAttribute('x', String(x + w / 2));
+    text.setAttribute('y', String(y + middle));
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('dominant-baseline', 'central');
+    text.style.fill = color;
+    text.style.fontSize = fontSize;
+    text.style.fontWeight = fontWeight;
+    text.textContent = label.textContent;
+    box.replaceWith(text);
+  }
+  return source.innerHTML;
+}
+
+export function safeHtml(raw: string, bm?: Preferences['bm'], previewImage?: string) {
   // 仅外部排版需要静态 SVG 图表。继续禁止脚本、外嵌文档、SVG 动画和外部图像引用。
-  const fragment = DOMPurify.sanitize(raw, {
+  const fragment = DOMPurify.sanitize(bm ? staticLabels(raw) : raw, {
     USE_PROFILES: { html: true, svg: !!bm }, RETURN_DOM_FRAGMENT: true,
+    FORBID_ATTR: previewImage ? ['href', 'xlink:href', 'srcset', 'ping', 'autofocus'] : [],
     FORBID_TAGS: ['style', 'form', 'input', 'button', 'foreignObject', 'image', 'animate', 'set', 'animateColor', 'animateMotion', 'animateTransform'],
   });
   if (!fragment?.hasChildNodes()) throw new Error('清理后没有可导出的内容。 / No content left after sanitization.');
+  if (previewImage) {
+    // 样文只展示内置图片，不加载服务返回的任意图片地址。
+    for (const image of fragment.querySelectorAll('img')) {
+      if (image.getAttribute('src') === 'shore.svg') image.src = previewImage;
+      else image.remove();
+    }
+  }
   // 清理器默认移除 target；只给外部网页链接恢复固定的新窗口行为。
   if (bm?.openLinksInNewWindow) {
     for (const link of fragment.querySelectorAll('a[href]')) {

@@ -8,6 +8,7 @@ import { format, references, rewrite } from '../src/export/markdown.ts';
 import { prepare, rewritten, uploadGroup } from '../src/export/plan.ts';
 import { archive } from '../src/export/archive.ts';
 import { product } from '../src/export/deliver.ts';
+import { renderSample } from '../src/export/preview.ts';
 import { Transfers } from '../src/storage/transfers.ts';
 import type { Storage } from '../src/storage/types.ts';
 import { picList } from '../src/storage/piclist.ts';
@@ -125,6 +126,51 @@ test('bm.md 只把校正后的正文和允许的排版参数发给确认的服�
   const limited = { ...bm, referenceTitle: '长'.repeat(51) };
   await assert.rejects(product([{ docs: [source], assets: [] }], 'bm', prefs.schemes[0], limited, () => {}), /50/);
   assert.equal(sent.length, 1);
+});
+
+test('bm.md 预览只发送内置样文和排版参数，撤销后不再请求下一步', async t => {
+  const { prefs } = await loadSettings(memory());
+  const bm = { ...prefs.bm, url: 'https://preview.example.test/api', markdown: 'PRIVATE', customCss: '#bm-md h1 {color:teal}', token: 'PRIVATE' };
+  const controller = new AbortController();
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push(url);
+    assert.equal(init.signal, controller.signal);
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.referrerPolicy, 'no-referrer');
+    const body = JSON.parse(String(init.body));
+    assert.doesNotMatch(String(init.body), /PRIVATE|assets\//);
+    if (url.endsWith('/lint')) {
+      assert.match(body.markdown, /^# Birds by the shore/);
+      controller.abort(); // 即使校正响应晚到，也不能再发送 render。
+      return Response.json({ result: 'late' });
+    }
+    assert.equal(body.customCss, bm.customCss);
+    assert.match(body.markdown, /^# 海岸观鸟笔记/);
+    for (const part of ['## ', '> ', '- ', '| ---', '```ts', 'shore.svg', '$$', '```mermaid', '```infographic', '[^1]']) {
+      assert.ok(body.markdown.includes(part), part);
+    }
+    return Response.json({ result: '<h1>样文</h1>' });
+  });
+  assert.equal(await renderSample(bm, false, controller.signal), '<h1>样文</h1>');
+  await assert.rejects(renderSample({ ...bm, enableLint: true }, true, controller.signal), { name: 'AbortError' });
+  await assert.rejects(renderSample({ ...bm, url: '' }, true, new AbortController().signal), /排版地址无效/);
+  assert.deepEqual(calls, [bm.url + '/markdown/render', bm.url + '/markdown/lint']);
+});
+
+test('bm.md 手绘样文让图中文字继承字体，保留手绘主题与正文排版', async t => {
+  const { prefs } = await loadSettings(memory());
+  const bm = { ...prefs.bm, infographicTheme: 'hand-drawn', infographicPalette: 'spectral', mermaidTheme: 'dark' };
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    assert.equal(body.infographicTheme, 'hand-drawn');
+    assert.equal(body.infographicPalette, 'spectral');
+    const chart = body.markdown.split('```infographic\n')[1].split('```')[0];
+    assert.match(chart, /\ntheme\n  base\n    text\n      font-family inherit\n/);
+    return Response.json({ result: '<section>Birds</section>' });
+  });
+  await renderSample(bm, true, new AbortController().signal);
 });
 
 test('外部排版响应损坏时不把正文片段带入错误提示', async t => {

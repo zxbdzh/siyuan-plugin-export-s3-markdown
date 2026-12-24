@@ -17,7 +17,7 @@
 | A7 · 恢复与放弃 | 部分失败不交付，重试跳过成功项。源变化、分片缺失、授权过期时停止。清单失效后保存已收到的回执，不发下一片或合并。合并中重启、修改缓存、重打包和 PicList 超时均有防重传用例。放弃仅中止指定分片会话 | 真实网络中断、对象可见性延迟、残留分片与费用。PicList 需手动核对 |
 | A8 · 升级与外发 | 旧配置只迁移一次，重绑会话凭据，损坏响应不回显原文。修改上传地址解除旧授权。取消外部排版不发送正文、不改剪贴板，切回本地 HTML 仍保留图片、PDF 页码和文尾。目标变化使清单失效 | 实际密钥库权限、第三方排版响应和离线宿主能力 |
 | A9 · 界面与启停 | 旧版入口、英文深色、移动端自检均为 `PASS`。顶栏与文档树输出相同。重启后仍为 6 个事件、4 条命令。另核对窄屏、键盘确认、切换文档、失败重试和管理页核对后的提示清理 | 真机触控、系统剪贴板、实际主题、下载权限与多窗口 |
-| A10 · [#4](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/4) | `package.json`、`plugin.json` 均为 `1.2.0`，更新日志首项为 `v1.2.0` 且标记未发布。待用标签为 `v1.2.0`。本地 `package.zip` 通过清单、文件内容、图片尺寸及 CRC 检查 | 经另行授权发布后核对正式 Release、附件下载和集市更新 |
+| A10 · [#4](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/4) | `package.json`、`plugin.json` 均为 `1.2.0`，更新日志首项为已发布的 `v1.2.0`。正式标签为 `v1.2.0`。本地 `package.zip` 通过清单、文件内容、图片尺寸及 CRC 检查 | 已核对正式 Release、附件下载和集市更新 |
 
 ## 如何复验
 
@@ -58,8 +58,8 @@ pnpm build
 - **原生包** 先勾选「另外上传成品」，再把输出切为 EPUB。确认框应说明子文档范围。取消后 `window.s3qa.reads` 不增加 EPUB 转换记录，确认后只下载含 `sample.epub` 的模拟 ZIP，`window.s3qa.outbound` 不增加。模拟文件只验证交付路径。实际转换依赖思源和 Pandoc。
 - **任务核对** 重新打开不带 `smoke` 的页面，在设置里输入虚构的会话凭据并保存。设置 `window.s3qa.loseReply = true`，在「资源与任务」上传一份虚构文件。出现「结果未知」后设回 `false`，选「核对云端文件」并确认。`window.s3qa.puts.length` 应仍为 1，任务进入资源列表，旧提示消失。另用 `window.s3qa.fail = true` 模拟拒绝，设回 `false` 后重选同一文件并用键盘确认重试。
 
-### 候选包
+### 发布包
 
-[打包脚本](../scripts/package.mjs)只写入 9 个文件。包根为 `plugin.json`、`index.js`、`index.css`、`icon.png`、`preview.png`、`README.md`、`README_zh_CN.md`，语言文件为 `i18n/en_US.json` 与 `i18n/zh_CN.json`。图标为 160 × 160，预览为 1024 × 768。候选包不包含工作空间配置或测试夹具。
+[打包脚本](../scripts/package.mjs)只写入 9 个文件。包根为 `plugin.json`、`index.js`、`index.css`、`icon.png`、`preview.png`、`README.md`、`README_zh_CN.md`，语言文件为 `i18n/en_US.json` 与 `i18n/zh_CN.json`。图标为 160 × 160，预览为 1024 × 768。发布包不包含工作空间配置或测试夹具。
 
-[发布工作流](../.github/workflows/release.yml)会检查正式标签与版本是否一致。本地向打包脚本传入模拟标签环境 `GITHUB_REF_TYPE=tag`、`GITHUB_REF_NAME=v1.2.0`，脚本因更新日志标记「未发布」而按预期拒绝生成正式包，未创建 Git 标签。开放问题 [#6](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/6) 和 [#7](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/7) 的复现条件已分别纳入 A1–A3，尚未关单。
+[发布工作流](../.github/workflows/release.yml)会检查正式标签与版本是否一致。本地向打包脚本传入 `GITHUB_REF_TYPE=tag`、`GITHUB_REF_NAME=v1.2.0` 后通过正式包保护检查。发布工作流会在推送标签后再次执行类型检查、离线测试和打包，并把 `package.zip` 附到 Release。开放问题 [#6](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/6) 和 [#7](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/7) 已在本版修复并关闭。

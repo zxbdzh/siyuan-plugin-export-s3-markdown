@@ -1,6 +1,6 @@
 # 更新日志 · Changelog
 
-## v1.2.0 — 未发布 / Unreleased
+## v1.2.0 — 2026-12-24 / Released
 
 - 从顶栏、文档树、编辑器或资源页发起同一套导出。导出副本支持 Markdown、HTML 和 ZIP，不修改笔记。
 - 修复 [#6](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/6)：PicList 在浏览器直接发送图片；S3 的上传地址与读者访问域名分开设置。

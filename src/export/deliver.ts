@@ -68,8 +68,9 @@ function safeHtml(raw: string, bm?: Preferences['bm']) {
   // 仅外部排版需要静态 SVG 图表。继续禁止脚本、外嵌文档、SVG 动画和外部图像引用。
   const fragment = DOMPurify.sanitize(raw, {
     USE_PROFILES: { html: true, svg: !!bm }, RETURN_DOM_FRAGMENT: true,
-    FORBID_TAGS: ['style', 'form', 'input', 'button', 'foreignObject', 'image', 'animateColor', 'animateMotion', 'animateTransform'],
+    FORBID_TAGS: ['style', 'form', 'input', 'button', 'foreignObject', 'image', 'animate', 'set', 'animateColor', 'animateMotion', 'animateTransform'],
   });
+  if (!fragment?.hasChildNodes()) throw new Error('清理后没有可导出的内容。 / No content left after sanitization.');
   // 清理器默认移除 target；只给外部网页链接恢复固定的新窗口行为。
   if (bm?.openLinksInNewWindow) {
     for (const link of fragment.querySelectorAll('a[href]')) {

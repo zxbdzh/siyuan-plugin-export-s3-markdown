@@ -78,6 +78,12 @@ window.fetch = async (url, init) => {
   if (String(url).startsWith('/assets/')) qa.reads.push(decodeURIComponent(url));
   else qa.outbound.push(new URL(url.url || url).host);
   if (String(url).startsWith('/assets/')) return new Response(url.endsWith('.png') ? cover : manual);
+  if (params.has('bm') && url === 'https://bm.md/api/markdown/render') {
+    qa.render = JSON.parse(init.body);
+    // 模拟排版服务已内联的静态图表、代码示例和外链，禁止真实联网。
+    return Response.json({result: '<section id="bm-md"><code>&lt;tag&gt;</code><a href="https://example.test/">link</a>' +
+      '<figure><svg viewBox="0 0 60 20"><rect width="60" height="20"/><text x="0" y="15">SVG</text></svg></figure></section>'});
+  }
   if (String(url)==='https://pictures.example.test/upload') {
     qa.pic.push(init.body.get('image'));
     if (qa.loseReply) throw new TypeError('Simulated network error');
@@ -291,6 +297,49 @@ qa.smoke = async () => {
   const html = qa.copies[3];
   assert(qa.copies.length === 4 && html.includes('<article') && html.includes('<img') && html.includes('#page=2') && html.includes('文章结尾'), '离线 HTML 丢失正文或附件');
   assert(qa.outbound.length === requests, '本地 HTML 请求了外部服务');
+  if (params.has('bm')) {
+    $('#settings').click();
+    const platform = await wait('#s3x-bm-platform');
+    assert([...platform.options].map(o => o.value).sort().join() === 'html,wechat', '官方平台列表错误');
+    const tab = async n => { document.querySelectorAll('.switcher button')[n].click(); await Promise.resolve(); };
+    for (const [n, count, value] of [[0, 16, 'blueprint'], [1, 14, 'catppuccin-mocha']]) {
+      await tab(n);
+      assert(document.querySelectorAll('.gallery input').length === count, '排版或代码主题缺失');
+      const radio = $('.gallery input[value="' + value + '"]');
+      radio.click();
+      await Promise.resolve();
+      assert(radio.checked && $('.caption').textContent.includes(radio.labels[0].lastElementChild.textContent), '样文未同步主题');
+    }
+    await tab(2);
+    $('.options input[type=checkbox]').click();
+    await Promise.resolve();
+    assert($('article p br'), '样文没有保留软换行');
+    await tab(3);
+    for (const [i, value] of ['dark', 'hand-drawn', 'spectral'].entries()) await select('.options label:nth-of-type(' + (i + 1) + ') select', value);
+    $('.s3x-top .s3x-btn').click();
+    await wait('.s3x-top [role=status]');
+    $('.s3x-top .s3x-ghost').click();
+    assert(document.activeElement.getBoundingClientRect().top >= $('.s3x-top').getBoundingClientRect().bottom, '跳转后吸顶栏遮住排版标题');
+    close();
+    await qa.boot();
+    await open();
+    await select('select[id^=s3x-to-]', '');
+    await select('#s3x-format', 'bm');
+    $('dialog .s3x-btn').click();
+    await accept();
+    const confirm = await wait('.s3x-confirm');
+    assert(qa.outbound.length === requests && confirm.textContent.includes('blueprint · catppuccin-mocha'), '重启后丢失主题或确认前已外发');
+    await accept();
+    await wait('body:not(:has(dialog))');
+    assert(qa.outbound.length === requests + 1 && qa.render.breaks && qa.render.mermaidTheme === 'dark' &&
+      qa.render.infographicTheme === 'hand-drawn' && qa.render.infographicPalette === 'spectral' &&
+      qa.render.markdownStyle === 'blueprint' && qa.render.codeTheme === 'catppuccin-mocha', '实际排版参数与保存值不一致');
+    const output = document.createElement('template');
+    output.innerHTML = qa.copies[4];
+    const link = output.content.querySelector('a');
+    assert(output.content.querySelector('svg rect') && output.content.querySelector('svg text')?.textContent === 'SVG' &&
+      output.content.querySelector('code')?.textContent === '<tag>' && link?.target === '_blank' && link.relList.contains('noopener'), '图表、代码或外链在复制时丢失');
+  }
   status('PASS');
 };
 })();

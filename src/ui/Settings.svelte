@@ -1,5 +1,6 @@
 <script lang="ts">
   import "./ui.css";
+  import Typesetting from './Typesetting.svelte';
   import type { Credentials, Target } from "../storage/types.ts";
   import type { Preferences, Scheme, SettingsActions } from "./types.ts";
 
@@ -16,6 +17,7 @@
   let metaText: Record<string, string> = {};
   let activeId = draft.targets[0]?.id ?? "";
   let activeSchemeId = draft.schemes[0]?.id ?? "";
+  let typesetting: HTMLElement;
   let busy = false;
   let saveError = "";
   let savedNote = "";
@@ -170,7 +172,7 @@
       if (Object.values(metaError).some(Boolean)) throw new Error(t("请修正元数据格式。", "Fix metadata before saving."));
       await actions.save(clone(draft), filledSession());
       session = {};
-      savedNote = t("已保存。会话内填写的凭据不写入配置。", "Saved. Session credentials are not written to config.");
+      savedNote = t("已保存", "Saved");
     } catch (error) {
       saveError = message(error);
     } finally {
@@ -210,16 +212,20 @@
   }
 </script>
 
-<div class="s3x">
-  <div class="s3x-top">
-    <div class="s3x-actions">
-      {#if savedNote}<span class="s3x-muted" role="status">{savedNote}</span>{/if}
-      <button class="s3x-btn" type="button" disabled={busy} on:click={save}>
-        {busy ? t("保存中…", "Saving…") : t("保存设置", "Save settings")}
-      </button>
-    </div>
+<div class="s3x" on:input={() => { savedNote = saveError = ''; }}>
+  <div class="s3x-top s3x-actions">
+    <button type="button" class="s3x-ghost" style="margin-right:auto" on:click={event => {
+      // 窄屏的错误提示会增加吸顶区高度，跳转时给它留出空间。
+      typesetting.style.scrollMarginTop = ((event.currentTarget.parentElement?.offsetHeight ?? 0) + 12) + 'px';
+      typesetting.focus({ preventScroll: true });
+      typesetting.scrollIntoView({ block: 'start' });
+    }}>{t('bm.md 排版', 'bm.md styles')}</button>
+    {#if saveError}<span class="s3x-err" role="alert">{saveError}</span>{/if}
+    {#if savedNote}<span class="s3x-muted" role="status">{savedNote}<span>{t("。会话内填写的凭据不写入配置。", ". Session credentials are not written to config.")}</span></span>{/if}
+    <button class="s3x-btn" type="button" disabled={busy} on:click={save}>
+      {busy ? t("保存中…", "Saving…") : t("保存设置", "Save settings")}
+    </button>
   </div>
-  {#if saveError}<p class="s3x-err" role="alert">{saveError}</p>{/if}
 
   {#if legacy}
     <section class="s3x-section">
@@ -747,25 +753,7 @@
     </section>
   {/if}
   <section class="s3x-section">
-    <h2 class="s3x-h">{t('外部排版', 'External typesetting')} · bm.md</h2>
-    <p class="s3x-help">{t('仅在导出时选择 bm.md 并确认后发送正文。', 'Only sends text after selecting bm.md and confirming.')}</p>
-    <label class="s3x-field">{t('服务地址', 'Service URL')}<input class="s3x-input" bind:value={draft.bm.url} /></label>
-    <label class="s3x-field">{t('平台', 'Platform')}
-      <select class="s3x-select" bind:value={draft.bm.platform}>
-        <option value="html">HTML</option><option value="wechat">{t('微信公众号', 'WeChat')}</option>
-        <option value="zhihu">{t('知乎', 'Zhihu')}</option><option value="juejin">{t('掘金', 'Juejin')}</option>
-      </select>
-    </label>
-    <details class="s3x-adv">
-      <summary>{t('排版选项', 'Formatting options')}</summary>
-      <label class="s3x-field">{t('预先校正', 'Lint first')}<input type="checkbox" bind:checked={draft.bm.enableLint}/></label>
-      <label class="s3x-field">{t('链接转脚注', 'Footnote links')}<input type="checkbox" bind:checked={draft.bm.enableFootnoteLinks}/></label>
-      <label class="s3x-field">{t('新窗口打开', 'Open in new tab')}<input type="checkbox" bind:checked={draft.bm.openLinksInNewWindow}/></label>
-      <label class="s3x-field">{t('脚注标签', 'Footnote label')}<input class="s3x-input" bind:value={draft.bm.footnoteLabel}/></label>
-      <label class="s3x-field">{t('引用标题', 'References')}<input class="s3x-input" bind:value={draft.bm.referenceTitle}/></label>
-      <label class="s3x-field">{t('排版主题', 'Markdown theme')}<input class="s3x-input" bind:value={draft.bm.markdownStyle}/></label>
-      <label class="s3x-field">{t('代码主题', 'Code theme')}<input class="s3x-input" bind:value={draft.bm.codeTheme}/></label>
-      <label class="s3x-field">CSS<textarea class="s3x-textarea" bind:value={draft.bm.customCss}></textarea></label>
-    </details>
+    <h2 class="s3x-h" tabindex="-1" bind:this={typesetting}>{t('外部排版', 'External typesetting')} · bm.md</h2>
+    <Typesetting bind:bm={draft.bm} {en} />
   </section>
 </div>

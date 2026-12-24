@@ -35,9 +35,14 @@ Presets cover AWS S3, Alibaba Cloud OSS, Tencent Cloud COS, Cloudflare R2, MinIO
 
 - Export a selection or blocks from the editor or block menu. Review multiple documents, descendants or a notebook before exporting ZIP. Batch exports exclude encrypted notebooks and restricted documents. Select and confirm an unlocked encrypted document individually.
 - Schemes save the output format, title, numbering, front matter, prefix, suffix, naming and attachment rules. Assign default targets by notebook. Resolve conflicts in the export dialog. Confirm cloud ZIPs separately for each destination.
-- External images keep their URLs unless you explicitly import supported public HTTPS images. **bm.md** receives the text and formatting options only after you select and confirm external formatting. Regular Markdown, HTML and ZIP output works locally.
+- External images keep their URLs unless you explicitly import supported public HTTPS images. Regular Markdown, HTML and ZIP output works locally.
 - **Native exports** require a complete, unencrypted document, host support and Pandoc. They are saved locally. Desktop Word excludes descendants. Native ZIPs such as EPUB include descendants in SiYuan 3.2.1 and follow SiYuan export settings in 3.9.0. References and embeds may expand. Check contents before sharing.
 
+## bm.md formatting
+
+Choose **bm.md styles** at the top of settings. Pick a platform and compare 16 article themes and 14 code themes. Use **Text & links** for line breaks and footnotes, and **Charts** for Mermaid and infographic options. The local sample approximates the styles without reading your notes, linting or applying custom CSS. Select **Save settings**.
+
+For a single document, choose **bm.md** under **Output**. Check the recipient and themes before confirming. Only then does the plugin send the text, links and formatting options. Linting sends the text to the same service first, then submits the corrected copy for formatting. Nothing is published automatically. Clear the service URL to disable external formatting.
 ## Upgrade and recovery
 
 - Ordinary settings migrate once. Re-enter credentials and review any addresses that contained authorization parameters. For the SiYuan key store, use a named JSON entry containing `accessKeyId`, `secretAccessKey` and optionally `sessionToken`. If the key store is unavailable, use session credentials and re-enter them after restart.

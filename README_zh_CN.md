@@ -57,4 +57,4 @@
 
 仓库中的 `docs/upgrade.md` 说明旧字段如何迁移，`docs/compatibility.md` 列出各服务的支持范围，`docs/acceptance.md` 提供离线复验步骤。反馈前请按 `SECURITY.md` 脱敏，用虚构样例替换真实地址和笔记内容。
 
-[项目仓库与操作指南](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown) · [旧版视频教程](https://b23.tv/WTEFxxz) · MIT
+[项目仓库与操作指南](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown) · [旧版视频教程](https://b23.tv/WTEFxxz) · MITNC-1.0

@@ -57,4 +57,4 @@ Previews are cached in memory only. Offline, return to a previously viewed combi
 
 The repository includes migration steps in `docs/upgrade.md`, a provider comparison in `docs/compatibility.md` and repeatable offline checks in `docs/acceptance.md`. Follow `SECURITY.md` before reporting problems. Use fictional examples and omit tokens, private URLs and note contents.
 
-[Repository and guides](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown) · [Earlier video tutorial in Chinese](https://b23.tv/WTEFxxz) · MIT
+[Repository and guides](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown) · [Earlier video tutorial in Chinese](https://b23.tv/WTEFxxz) · MITNC-1.0

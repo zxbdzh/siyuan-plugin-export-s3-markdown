@@ -29,6 +29,7 @@
     "zh_CN": "导出 Markdown、HTML 或 ZIP，选传图片与附件，管理 S3 资源，不改原笔记。"
   },
   "readme": {
+    "default": "README.md",
     "en_US": "README.md",
     "zh_CN": "README_zh_CN.md"
   },

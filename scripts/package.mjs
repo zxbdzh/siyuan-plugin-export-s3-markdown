@@ -27,6 +27,8 @@ for (const lang of languages) {
   assert.ok(plugin.displayName[lang]?.trim() && plugin.description[lang]?.trim());
   const readme = lang === 'en_US' ? 'README.md' : 'README_zh_CN.md';
   assert.equal(plugin.readme[lang], readme);
+  // 集市校验要求 readme 声明 default，缺了会拒绝索引更新。
+  assert.equal(plugin.readme.default, 'README.md');
   const i18n = `i18n/${lang}.json`;
   const labels = JSON.parse(readFileSync(`dist/${i18n}`, 'utf8'));
   for (const command of commands) assert.ok(labels[command]?.trim(), `${i18n}: ${command}`);

@@ -4,7 +4,7 @@
 
 ## 报告问题
 
-在仓库的 Issues 页面按问题选择[缺陷报告](.github/ISSUE_TEMPLATE/bug.yml)、[功能建议](.github/ISSUE_TEMPLATE/feature.yml)或[厂商兼容](.github/ISSUE_TEMPLATE/compatibility.yml)。请注明插件版本、思源版本、客户端、触发入口和预期结果。兼容性按单个操作记录，区分协议说明、模拟结果和真实环境观察。
+在仓库的 Issues 页面按问题选择[缺陷报告](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/new?template=bug.yml)、[功能建议](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/new?template=feature.yml)或[厂商兼容](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/new?template=compatibility.yml)。请注明插件版本、思源版本、客户端、触发入口和预期结果。兼容性按单个操作记录，区分协议说明、模拟结果和真实环境观察。
 
 ## 在本地验证
 

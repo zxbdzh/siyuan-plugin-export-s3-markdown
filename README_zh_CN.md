@@ -1,10 +1,12 @@
 # S3 导出与资源管理
 
-[English](README.md) · 思源 3.2.1 及以上 · 1.2.0 候选版
+[English](README.md) · 思源 3.2.1 及以上 · [第一次导出](#第一次导出) · [常见问题](#常见问题)
+
+[![GitHub release](https://img.shields.io/github/v/release/zxbdzh/siyuan-plugin-export-s3-markdown?color=3572A5)](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/releases/latest) [![MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-3572A5)](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/blob/main/LICENSE) [![GitHub stars](https://img.shields.io/github/stars/zxbdzh/siyuan-plugin-export-s3-markdown?color=3572A5)](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/stargazers)
 
 把思源笔记复制为带图片和附件链接的 Markdown，或下载 HTML 和离线 ZIP。插件只改导出的副本，原文和本地附件保持不变。启动、粘贴和拖入编辑器都不会触发上传。
 
-**从 1.0.3 升级后，请先重新绑定凭据。** 插件标识仍为 `siyuan-plugin-export-s3-markdown`。正式版可从思源集市更新，候选包由本地构建生成。
+**从 1.0.3 升级后，请先重新绑定凭据。** 插件标识仍为 `siyuan-plugin-export-s3-markdown`。可在思源集市检查更新，或从 [GitHub 发行页](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/releases/latest) 获取 `package.zip`。
 
 ## 第一次导出
 
@@ -55,6 +57,33 @@
 - 在「资源与任务」查找记录、复制链接、下载或按指定前缀认领旧资源。移除记录会随工作空间同步，已完成的云端对象保留。临时链接在有效期内可被持有者使用，凭据失效可能使链接提前失效。
 - S3 单文件满 16 MiB 使用分片。恢复时重选原文件并核对目标。结果未知时先核对云端文件，核对会下载该对象，可能产生流量费。放弃任务只尝试中止尚未合并的分片，残留分片可能计费。PicList 超时后请先查图床再决定是否重传。
 
-仓库中的 `docs/upgrade.md` 说明旧字段如何迁移，`docs/compatibility.md` 列出各服务的支持范围，`docs/acceptance.md` 提供离线复验步骤。反馈前请按 `SECURITY.md` 脱敏，用虚构样例替换真实地址和笔记内容。
+仓库中的 [docs/upgrade.md](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/blob/main/docs/upgrade.md) 说明旧字段如何迁移，[docs/compatibility.md](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/blob/main/docs/compatibility.md) 列出各服务的支持范围，[docs/acceptance.md](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/blob/main/docs/acceptance.md) 提供离线复验步骤。反馈前请按 [SECURITY.md](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/blob/main/SECURITY.md) 脱敏，用虚构样例替换真实地址和笔记内容。
+
+## 常见问题
+
+<details>
+<summary>没有云存储账号，能用吗？</summary>
+
+可以。选「ZIP · Markdown」，将所需文件放进本地包，关闭成品上传。外链图片仍可能需要联网。
+
+</details>
+
+<details>
+<summary>检查连接通过，为什么还不能上传？</summary>
+
+检查只读，不代表有写入权限。可在自己的测试目标用小图验证，再用未登录的浏览器检查读者链接。
+
+</details>
+
+<details>
+<summary>移除记录会删除云端文件吗？</summary>
+
+不会。移除记录只改索引，不会撤回对象。若分享链接或凭据泄露，请先看[安全指南](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/blob/main/SECURITY.md)。
+
+</details>
+
+## 反馈与贡献
+
+[反馈问题](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/new?template=bug.yml) · [厂商兼容](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/new?template=compatibility.yml) · [提出建议](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/issues/new?template=feature.yml) · [贡献指南](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown/blob/main/CONTRIBUTING.md)
 
 [项目仓库与操作指南](https://github.com/zxbdzh/siyuan-plugin-export-s3-markdown) · [旧版视频教程](https://b23.tv/WTEFxxz) · MITNC-1.0

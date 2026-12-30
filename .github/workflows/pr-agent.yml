@@ -55,7 +55,7 @@ jobs:
           number = int(event["pull_request" if automatic else "issue"]["number"])
           repo = os.environ["GITHUB_REPOSITORY"]
           def api(path, *args):
-              return subprocess.check_output(["gh", "api", f"repos/{repo}/{path}", *args])
+              return subprocess.check_output(["gh", "api", f"repos/{repo}/{path}", *args], stderr=subprocess.PIPE)
 
           pr = json.loads(api(f"pulls/{number}"))
           if (pr["state"] != "open" or pr["base"]["ref"] != "main"
@@ -81,6 +81,7 @@ jobs:
           def paged_files():
               pages = json.loads(api(f"pulls/{number}/files?per_page=100", "--paginate", "--slurp"))
               files = []
+              omitted_adds = omitted_dels = 0
               for page in pages:
                   for item in page:
                       name = item["filename"]
@@ -90,21 +91,26 @@ jobs:
                       a, b = "a/"+before, "b/"+name
                       header = f"diff --git {a} {b}\n"
                       patch = item.get("patch")
-                      if patch:
+                      # 大型删除和锁文件可能只有统计，仍须核对总量，但不要求被过滤的文件提供补丁。
+                      if item.get("status") == "removed" or filtered(b.encode()):
+                          omitted_adds += item["additions"]
+                          omitted_dels += item["deletions"]
+                      elif patch:
                           if not patch.startswith("@@ "):
                               raise SystemExit("GitHub 文件补丁格式异常")
                           old = "/dev/null" if item["status"] == "added" else a
-                          new = "/dev/null" if item["status"] == "removed" else b
+                          new = b
                           header += f"--- {old}\n+++ {new}\n{patch.rstrip(chr(10))}\n"
                       elif item["additions"] or item["deletions"]:
                           raise SystemExit("GitHub 未提供完整文本补丁，未调用模型")
                       files.append(header.encode())
-              return files
+              return files, omitted_adds, omitted_dels
 
           try:
               diff = api(f"pulls/{number}", "-H", "Accept: application/vnd.github.diff")
           except subprocess.CalledProcessError as exc:
-              if b"too_large" not in (exc.output or b"").lower() and b"too large" not in (exc.output or b"").lower():
+              reason = (exc.output or b"") + (exc.stderr or b"")
+              if not re.search(rb"too[_ ]large|exceeded the maximum|HTTP (406|502|503|504)\b", reason, re.I):
                   raise
               diff = b""
           files = re.split(rb"(?m)(?=^diff --git )", diff)[1:] if diff.startswith(b"diff --git ") else []
@@ -113,7 +119,7 @@ jobs:
           excluded = set("app bin bmp bz2 class csv dat db dll dylib egg eot exe gif gitignore glif gz ico jar jpeg jpg lo lock log mp3 mp4 nar o ogg otf p pdf pickle pkl png pyc pyd pyo rkt so ss svg tar tgz tsv ttf war webm woff woff2 xz zip zst snap lockb".split())
           locks = set("package-lock.json yarn.lock pnpm-lock.yaml composer.lock Gemfile.lock poetry.lock go.sum .terraform.lock.hcl uv.lock Cargo.lock Pipfile.lock mix.lock pubspec.lock bun.lockb packages.lock.json Package.resolved".split())
           def filtered(head):
-              path = head.rsplit(b"\n+++ ", 1)[-1].strip().strip(b'"').decode()
+              path = head.rsplit(b"\n+++ ", 1)[-1].rstrip(b"\r\n\t").strip(b'"').decode()
               name = path.rsplit("/", 1)[-1]
               return (path == "/dev/null" or path.startswith("b/vendor/") or name in locks
                       or name.lower().endswith((".min.js", ".min.css", ".js.map", ".ts.map", ".css.map"))
@@ -173,11 +179,11 @@ jobs:
               if count:
                   yield render(piece, left, right), count
 
-          def group(files):
+          def group(files, added=0, removed=0):
               if not files or len(files) != pr["changed_files"]:
                   raise ValueError("GitHub 未返回全部文件")
               batches, batch = [], bytearray()
-              file_count = changed = added = removed = skipped = 0
+              file_count = changed = skipped = 0
               for file in files:
                   head, *hunks = re.split(rb"(?m)(?=^@@ )", file)
                   adds = sum(len(re.findall(rb"(?m)^\+", h)) for h in hunks)
@@ -218,7 +224,7 @@ jobs:
               batches, skipped = group(files)
           except ValueError:
               try:
-                  batches, skipped = group(paged_files())
+                  batches, skipped = group(*paged_files())
               except ValueError as exc:
                   raise SystemExit("逐文件补丁也不完整，停止审查") from exc
           if not batches:
@@ -246,7 +252,8 @@ jobs:
               Path(f"batch-{i}.diff").write_bytes(batches[i-1])
               print(f"批次 {i}/{total}: {len(batches[i-1])} 字节")
           Path("plan.json").write_text(json.dumps(dict(start=done+1, stop=stop, total=total,
-              prefix=prefix, auto=auto, skipped=skipped, base=pr["base"]["sha"])))
+              prefix=prefix, auto=auto, skipped=skipped, base=pr["base"]["sha"],
+              fragments=any(b" [line fragment " in b for b in batches))))
           now = json.loads(api(f"pulls/{number}"))
           if (now["state"] != "open" or now["head"]["sha"] != sha or now["base"]["ref"] != "main"
                   or now["base"]["sha"] != pr["base"]["sha"] or (now["head"]["repo"] or {}).get("full_name") != repo
@@ -260,6 +267,26 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"comment_id={int(progress['id'])}", file=out)
               print(f"sha={sha}", file=out)
+
+      - &fresh
+        name: 每批请求模型前复核 PR，避免对过期差异计费
+        if: steps.check.outputs.sha != '' && env.REVIEW_BATCH != ''
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.check.outputs.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          import json, os, subprocess
+          from pathlib import Path
+
+          repo, number = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"])
+          pr = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/pulls/{number}"]))
+          if (pr["state"] != "open" or pr["head"]["sha"] != os.environ["HEAD_SHA"]
+                  or pr["base"]["ref"] != "main" or (pr["head"]["repo"] or {}).get("full_name") != repo
+                  or pr["base"]["sha"] != json.loads(Path("plan.json").read_text())["base"]
+                  or (os.environ["GITHUB_EVENT_NAME"] == "pull_request" and pr["draft"])):
+              raise SystemExit("PR 已变化，不再调用模型")
 
       - &review
         name: 仅将当前批差异交给 PR-Agent v0.51.0
@@ -394,7 +421,8 @@ jobs:
               status = ("本轮已到 8 批，尚未完成；评论 `/review` 继续" if i == plan["stop"] else "正在分批审查")
           body = (f"{tag}\n### PR-Agent · {sha[:7]} · {i}/{total} 批\n{status}。本轮从第 {plan['start']} 批开始。\n"
                   f"仅审查差异，未执行测试。二进制、整文件删除、无文本或工具过滤项共跳过 {plan['skipped']} 个文件。\n"
-                  "\n~~~text\n" + summary.read_text() + "~~~")
+                  + ("存在超长行分片，跨片段对照不完整，请人工复核。\n" if plan["fragments"] else "")
+                  + "\n~~~text\n" + summary.read_text() + "~~~")
           api = ["gh", "api"]
           pr = json.loads(subprocess.check_output(api + [f"repos/{repo}/pulls/{number}"]))
           automatic = os.environ["GITHUB_EVENT_NAME"] == "pull_request"
@@ -409,19 +437,26 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as out:
               print(f"REVIEW_BATCH={i+1 if i < plan['stop'] else ''}", file=out)
 
-      # 锚点复用同一对步骤，模型密钥与评论权限始终分开，最多串行八批。
+      # 每次先核验提交，再审查并保存断点。密钥与评论权限分开，最多串行八批。
+      - *fresh
       - *review
       - *publish
+      - *fresh
       - *review
       - *publish
+      - *fresh
       - *review
       - *publish
+      - *fresh
       - *review
       - *publish
+      - *fresh
       - *review
       - *publish
+      - *fresh
       - *review
       - *publish
+      - *fresh
       - *review
       - *publish
 

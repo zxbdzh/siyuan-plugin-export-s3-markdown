@@ -1,8 +1,8 @@
 name: PR-Agent review
 
 on:
-  # 用默认分支的工作流，绝不检出或执行待审分支的代码。
-  pull_request_target:
+  # 公开仓库使用普通 PR 事件；只审查所有者的同仓库分支，不检出待审代码。
+  pull_request:
     branches: [main]
     types: [opened, ready_for_review]
   issue_comment:
@@ -18,7 +18,7 @@ jobs:
       github.actor == github.repository_owner &&
       github.triggering_actor == github.repository_owner &&
       (
-        (github.event_name == 'pull_request_target' &&
+        (github.event_name == 'pull_request' &&
          github.event.pull_request.user.login == github.repository_owner &&
          github.event.pull_request.head.repo.full_name == github.repository &&
          github.event.pull_request.draft == false) ||
@@ -49,7 +49,7 @@ jobs:
           from pathlib import Path
 
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-          automatic = os.environ["GITHUB_EVENT_NAME"] == "pull_request_target"
+          automatic = os.environ["GITHUB_EVENT_NAME"] == "pull_request"
           if not automatic and event["comment"]["body"] != "/review":
               raise SystemExit(0)
           number = int(event["pull_request" if automatic else "issue"]["number"])
@@ -205,7 +205,7 @@ jobs:
                   "仅检查代码差异，未执行测试。\n\n~~~text\n" + text[:12000] + "\n~~~")
           api = ["gh", "api"]
           pr = json.loads(subprocess.check_output(api + [f"repos/{repo}/pulls/{number}"]))
-          automatic = os.environ["GITHUB_EVENT_NAME"] == "pull_request_target"
+          automatic = os.environ["GITHUB_EVENT_NAME"] == "pull_request"
           if automatic:
               body = "<!-- pr-agent-auto-review -->\n" + body
           if (pr["state"] != "open" or pr["head"]["sha"] != sha or pr["base"]["ref"] != "main"
